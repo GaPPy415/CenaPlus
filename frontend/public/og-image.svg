@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
+  <rect width="1200" height="630" fill="#F6F7F9"/>
+  <rect x="0" y="0" width="420" height="630" fill="#0B6E69"/>
+  <path d="M90 300 L210 180 H306 V276 L186 396 Z" fill="#F6F7F9"/>
+  <circle cx="258" cy="228" r="20" fill="#0B6E69"/>
+  <path d="M300 340 v100 M250 390 h100" stroke="#F6F7F9" stroke-width="28" stroke-linecap="round"/>
+  <text x="480" y="260" font-family="Georgia, 'Times New Roman', serif" font-size="108" font-weight="700" fill="#0E1726">CenaPlus</text>
+  <text x="480" y="330" font-family="Arial, Helvetica, sans-serif" font-size="38" fill="#0E1726">Спореди цени во 12 македонски маркети</text>
+  <g font-family="Arial, Helvetica, sans-serif" font-size="24" fill="#0E1726">
+    <rect x="480" y="388" width="110" height="46" rx="23" fill="#FFFFFF" stroke="#0B6E69"/><text x="502" y="419">Веро</text>
+    <rect x="602" y="388" width="100" height="46" rx="23" fill="#FFFFFF" stroke="#0B6E69"/><text x="624" y="419">КАМ</text>
+    <rect x="714" y="388" width="140" height="46" rx="23" fill="#FFFFFF" stroke="#0B6E69"/><text x="736" y="419">Стокомак</text>
+    <rect x="866" y="388" width="130" height="46" rx="23" fill="#FFFFFF" stroke="#0B6E69"/><text x="888" y="419">SPAR</text>
+    <rect x="480" y="448" width="150" height="46" rx="23" fill="#FFFFFF" stroke="#0B6E69"/><text x="502" y="479">Ramstore</text>
+    <rect x="642" y="448" width="120" height="46" rx="23" fill="#FFFFFF" stroke="#0B6E69"/><text x="664" y="479">Reptil</text>
+    <rect x="774" y="448" width="120" height="46" rx="23" fill="#FFFFFF" stroke="#0B6E69"/><text x="796" y="479">Kipper</text>
+    <rect x="906" y="448" width="150" height="46" rx="23" fill="#FFFFFF" stroke="#0B6E69"/><text x="928" y="479">Елида</text>
+  </g>
+  <text x="480" y="560" font-family="Arial, Helvetica, sans-serif" font-size="28" fill="#0B6E69">cenaplus.net</text>
+</svg>

@@ -65,8 +65,8 @@ const CatalogShell = ({
   onRetry,
   children,
 }: CatalogShellProps) => (
-  <main className="w-full py-8">
-    <div className="mx-auto grid w-full max-w-[1600px] grid-cols-1 gap-6 px-4 sm:px-6 lg:grid-cols-[13.5rem_minmax(0,1fr)] xl:grid-cols-[14rem_minmax(0,1fr)] xl:gap-8 xl:px-8">
+  <main className="w-full py-6 sm:py-8">
+    <div className="mx-auto grid w-full max-w-[1600px] grid-cols-1 gap-6 px-4 sm:px-6 lg:grid-cols-[14.5rem_minmax(0,1fr)] xl:grid-cols-[15rem_minmax(0,1fr)] xl:gap-8 xl:px-8">
       <MarketFilterSidebar
         selectedMarkets={selectedMarkets}
         onToggleMarket={onToggleMarket}

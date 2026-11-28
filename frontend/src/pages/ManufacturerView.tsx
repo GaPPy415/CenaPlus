@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   Boxes,
   ChevronDown,
+  ChevronRight,
   RefreshCw,
   SlidersHorizontal,
   Store,
@@ -12,6 +13,10 @@ import {
   X,
 } from "lucide-react";
 
+import { PerPageControl, SortControl } from "@/components/CatalogControls";
+import CatalogShell from "@/components/CatalogShell";
+import { MarketFilterMobileButton, OnSaleFilterButton } from "@/components/MarketFilter";
+import { fetchManufacturer, type SortBy, type SortDir } from "@/lib/api";
 import {
   DEFAULT_SORT_DIR,
   isSortBy,
@@ -19,14 +24,22 @@ import {
   PER_PAGE_OPTIONS,
   type PerPageOption,
 } from "@/lib/catalog";
-import { PerPageControl, SortControl } from "@/components/CatalogControls";
-import CatalogShell from "@/components/CatalogShell";
-import { MarketFilterMobileButton, OnSaleFilterButton } from "@/components/MarketFilter";
-import { fetchManufacturer, type SortBy, type SortDir } from "@/lib/api";
+import {
+  buildBreadcrumbSchema,
+  buildCollectionPageSchema,
+  useSeo,
+  type SeoConfig,
+} from "@/lib/seo";
 import { formatDateTime } from "@/lib/utils";
 
 const subCategoryKey = (mainCategory: string, subCategory: string) =>
   `${mainCategory}::${subCategory}`;
+
+const getBrandMonogram = (label: string) => {
+  const cleaned = label.trim();
+  if (!cleaned) return "ПР";
+  return Array.from(cleaned).slice(0, 2).join("").toLocaleUpperCase("mk-MK");
+};
 
 const ManufacturerView = () => {
   const [params, setParams] = useSearchParams();
@@ -143,6 +156,61 @@ const ManufacturerView = () => {
       previousQuery?.queryKey?.[1] === name ? previousData : undefined,
   });
 
+  const seoConfig = useMemo<SeoConfig>(() => {
+    if (!name) {
+      return {
+        title: "Недостасува производител | CenaPlus",
+        description: "Страницата бара валиден производител за приказ на производи и цени.",
+        canonicalPath: "/manufacturer",
+        robots: "noindex, follow",
+      };
+    }
+
+    if (isError) {
+      return {
+        title: "Производителот не е пронајден | CenaPlus",
+        description: "Бараниот производител моментално не е достапен на CenaPlus.",
+        canonicalPath: `/manufacturer?manufacturer_name=${encodeURIComponent(name)}`,
+        robots: "noindex, follow",
+      };
+    }
+
+    if (!data) {
+      return {
+        title: `${name} — производи и цени во маркети | CenaPlus`,
+        description: `Спореди цени за производи од ${name} во македонските маркети на CenaPlus.`,
+        canonicalPath: `/manufacturer?manufacturer_name=${encodeURIComponent(name)}`,
+      };
+    }
+
+    const { manufacturer } = data;
+    const canonicalPath = `/manufacturer?manufacturer_name=${encodeURIComponent(manufacturer.name)}`;
+    const productWord = manufacturer.groups === 1 ? "производ" : "производи";
+    const categoryWord = manufacturer.categories === 1 ? "категорија" : "категории";
+    const marketPhrase = manufacturer.markets === 1 ? "македонски маркет" : "македонски маркети";
+    const description = `Спореди цени за ${manufacturer.groups} ${productWord} од ${manufacturer.display_name} низ ${manufacturer.categories} ${categoryWord} во ${manufacturer.markets} ${marketPhrase} на CenaPlus.`;
+
+    return {
+      title: `${manufacturer.display_name} — производи и цени во маркети | CenaPlus`,
+      description,
+      canonicalPath,
+      jsonLd: [
+        buildBreadcrumbSchema([
+          { name: "Дома", path: "/" },
+          { name: manufacturer.display_name, path: canonicalPath },
+        ]),
+        buildCollectionPageSchema({
+          name: manufacturer.display_name,
+          description,
+          path: canonicalPath,
+          numberOfItems: manufacturer.groups,
+        }),
+      ],
+    };
+  }, [data, isError, name]);
+
+  useSeo(seoConfig);
+
   const filterKey = `${name}|${page}|${perPage}|${selectedSubs.join(",")}|${selectedMarkets.join(",")}|${onSaleOnly ? "sale" : "all"}|${sortBy}:${sortDir}`;
 
   const duplicateSubNames = useMemo(() => {
@@ -175,20 +243,27 @@ const ManufacturerView = () => {
 
   if (!name) {
     return (
-      <main className="container mx-auto max-w-6xl px-4 py-12">
-        <h1 className="font-heading text-2xl font-bold">Недостасува производител</h1>
-        <p className="mt-2 text-muted-foreground">
-          Страницата бара параметар <code>manufacturer_name</code>.
-        </p>
-        <Link
-          to="/"
-          className="mt-6 inline-flex min-h-[44px] items-center gap-2 text-sm font-medium text-primary hover:underline"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Кон почетна
-        </Link>
+      <main className="container mx-auto max-w-5xl px-4 py-12">
+        <div className="rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-8">
+          <h1 className="font-heading text-2xl font-bold text-foreground">
+            Недостасува производител
+          </h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Страницата бара параметар <code>manufacturer_name</code>.
+          </p>
+          <Link
+            to="/"
+            className="mt-6 inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Кон почетна
+          </Link>
+        </div>
       </main>
     );
   }
+
+  const brandLabel = data?.manufacturer.display_name ?? name;
+  const monogram = getBrandMonogram(brandLabel);
 
   return (
     <CatalogShell
@@ -225,278 +300,292 @@ const ManufacturerView = () => {
       onRetry={() => refetch()}
     >
       {/* Breadcrumb */}
-          <nav
-            aria-label="Патека"
-            className="mb-5 flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground"
-          >
-            <Link to="/" className="hover:text-foreground hover:underline">
-              Дома
-            </Link>
-            <span aria-hidden="true">/</span>
-            <span className="text-foreground">Производител</span>
-          </nav>
+      <nav
+        aria-label="Патека"
+        className="mb-4 flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground"
+      >
+        <Link to="/" className="transition-colors hover:text-foreground hover:underline">
+          Дома
+        </Link>
+        <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-60" aria-hidden="true" />
+        <span className="font-medium text-foreground">{brandLabel}</span>
+      </nav>
 
-          {/* Manufacturer header */}
-          <header className="rounded-xl border border-border border-l-4 border-l-primary bg-card p-5 shadow-sm">
-            <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-primary">
-              <Store className="h-3.5 w-3.5" aria-hidden="true" />
-              Производител
-            </p>
+      {/* Brand header card */}
+      <header className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
+        <div className="flex items-start gap-4">
+          <div
+            aria-hidden="true"
+            className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border border-primary/20 bg-accent font-heading text-xl font-bold text-accent-foreground"
+          >
+            {monogram}
+          </div>
+
+          <div className="min-w-0 flex-1">
             {isLoading && !data ? (
               <div
-                className="mt-1.5 h-8 w-48 animate-pulse rounded-md bg-muted sm:h-9"
+                className="h-8 w-52 animate-pulse rounded-md bg-muted sm:h-9"
                 aria-hidden="true"
               />
             ) : (
-              <h1 className="mt-1 font-heading text-2xl font-extrabold capitalize text-foreground sm:text-3xl">
-                {data?.manufacturer.display_name ?? name}
+              <h1 className="font-heading text-2xl font-extrabold leading-tight text-foreground sm:text-3xl">
+                {brandLabel}
               </h1>
             )}
             <p className="mt-1 text-sm text-muted-foreground">
-              Сите производи од овој производител, низ сите категории
+              Споредба на цени за сите производи од овој бренд низ македонските маркети
             </p>
+          </div>
+        </div>
 
-            {data ? (
-              <dl className="mt-4 grid grid-cols-2 gap-3 sm:max-w-2xl sm:grid-cols-4">
-                <div>
-                  <dt className="flex items-center gap-1 text-xs text-muted-foreground">
-                    <Boxes className="h-3 w-3" aria-hidden="true" /> Производи
-                  </dt>
-                  <dd className="text-lg font-bold tabular-nums text-foreground">
-                    {data.manufacturer.groups}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="flex items-center gap-1 text-xs text-muted-foreground">
-                    <Tags className="h-3 w-3" aria-hidden="true" /> Категории
-                  </dt>
-                  <dd className="text-lg font-bold tabular-nums text-foreground">
-                    {data.manufacturer.categories}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="flex items-center gap-1 text-xs text-muted-foreground">
-                    <Store className="h-3 w-3" aria-hidden="true" /> Продавници
-                  </dt>
-                  <dd className="text-lg font-bold tabular-nums text-foreground">
-                    {data.manufacturer.markets}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="flex items-center gap-1 text-xs text-muted-foreground">
-                    <RefreshCw className="h-3 w-3" aria-hidden="true" /> Последно ажурирање
-                  </dt>
-                  <dd className="text-base font-bold tabular-nums text-foreground sm:text-lg">
-                    {formatDateTime(data.manufacturer.last_updated) ?? "—"}
-                  </dd>
-                </div>
-              </dl>
-            ) : isLoading ? (
-              <div
-                className="mt-4 grid grid-cols-2 gap-3 sm:max-w-2xl sm:grid-cols-4"
-                aria-hidden="true"
-              >
-                {Array.from({ length: 4 }).map((_, idx) => (
-                  <div key={idx} className="space-y-1.5">
-                    <div className="h-3.5 w-16 animate-pulse rounded bg-muted" />
-                    <div className="h-6 w-10 animate-pulse rounded bg-muted" />
-                  </div>
-                ))}
-              </div>
-            ) : null}
-          </header>
-
-          {/* Controls toolbar */}
-          {data && (data.total > 0 || hasAnyFilter || hasSubFilter || data.manufacturer.groups > 0) && (
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-3">
-                {hasSubFilter && (
-                  <button
-                    type="button"
-                    onClick={() => setFiltersOpen((open) => !open)}
-                    aria-expanded={filtersOpen}
-                    aria-controls="manufacturer-subcategories-panel"
-                    className={`inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                      filtersOpen || selectedSubs.length > 0
-                        ? "border-primary/40 bg-primary/10 text-foreground hover:bg-primary/15"
-                        : "border-border bg-card text-foreground hover:bg-accent"
-                    }`}
-                  >
-                    <SlidersHorizontal className="h-4 w-4 text-primary" aria-hidden="true" />
-                    <span>Подкатегории</span>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${
-                        selectedSubs.length > 0
-                          ? "bg-primary text-primary-foreground"
-                          : "bg-muted text-muted-foreground"
-                      }`}
-                    >
-                      {selectedSubs.length > 0 ? selectedSubs.length : data.subcategories.length}
-                    </span>
-                    <ChevronDown
-                      className={`h-4 w-4 text-muted-foreground transition-transform duration-200 ease-out motion-reduce:transition-none ${
-                        filtersOpen ? "rotate-180" : ""
-                      }`}
-                      aria-hidden="true"
-                    />
-                  </button>
-                )}
-
-                <OnSaleFilterButton active={onSaleOnly} onToggle={toggleOnSale} />
-
-                <MarketFilterMobileButton
-                  open={mobileMarketsOpen}
-                  selectedCount={selectedMarkets.length}
-                  panelId="manufacturer-mobile-markets-panel"
-                  onToggle={() => setMobileMarketsOpen((open) => !open)}
-                />
-
-                <p className="text-sm tabular-nums text-muted-foreground">
-                  {hasAnyFilter
-                    ? `Прикажани ${data.total} од ${data.manufacturer.groups} производи`
-                    : `${data.total} производи`}
-                </p>
-              </div>
-
-              {data.total > 0 && (
-                <div className="flex flex-wrap items-center gap-3">
-                  <SortControl
-                    sortBy={sortBy}
-                    sortDir={sortDir}
-                    onSortByChange={handleSortByChange}
-                    onToggleDir={handleToggleSortDir}
-                  />
-                  <PerPageControl
-                    perPage={perPage}
-                    onChange={(next) => updateParams({ per_page: String(next), page: "1" })}
-                  />
-                </div>
-              )}
+        {data ? (
+          <dl className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-xl border border-border bg-background/70 px-3.5 py-3">
+              <dt className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                <Boxes className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                <span>Производи</span>
+              </dt>
+              <dd className="mt-1 text-xl font-bold tabular-nums text-foreground">
+                {data.manufacturer.groups}
+              </dd>
             </div>
-          )}
 
-          {/* Active subcategory pills when drawer is collapsed */}
-          {hasSubFilter && !filtersOpen && activeSubItems.length > 0 && (
-            <div
-              aria-label="Активни филтри по подкатегорија"
-              className="mt-3 flex flex-wrap items-center gap-2"
-            >
-              {activeSubItems.map((item) => {
-                const key = subCategoryKey(item.main_category, item.sub_category);
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => toggleSubCategory(key)}
-                    aria-label={`Отстрани филтер ${item.sub_category}`}
-                    className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary transition-colors duration-150 hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <span>{formatSubLabel(item.main_category, item.sub_category)}</span>
-                    <span className="tabular-nums opacity-75">({item.count})</span>
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                );
-              })}
+            <div className="rounded-xl border border-border bg-background/70 px-3.5 py-3">
+              <dt className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                <Tags className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                <span>Категории</span>
+              </dt>
+              <dd className="mt-1 text-xl font-bold tabular-nums text-foreground">
+                {data.manufacturer.categories}
+              </dd>
+            </div>
+
+            <div className="rounded-xl border border-border bg-background/70 px-3.5 py-3">
+              <dt className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                <Store className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                <span>Продавници</span>
+              </dt>
+              <dd className="mt-1 text-xl font-bold tabular-nums text-foreground">
+                {data.manufacturer.markets}
+              </dd>
+            </div>
+
+            <div className="rounded-xl border border-border bg-background/70 px-3.5 py-3">
+              <dt className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                <RefreshCw className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                <span>Последно ажурирање</span>
+              </dt>
+              <dd className="mt-1 text-base font-bold tabular-nums text-foreground sm:text-lg">
+                {formatDateTime(data.manufacturer.last_updated) ?? "—"}
+              </dd>
+            </div>
+          </dl>
+        ) : isLoading ? (
+          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4" aria-hidden="true">
+            {Array.from({ length: 4 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="space-y-2 rounded-xl border border-border bg-background/70 px-3.5 py-3"
+              >
+                <div className="h-3.5 w-20 animate-pulse rounded bg-muted" />
+                <div className="h-6 w-12 animate-pulse rounded bg-muted" />
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </header>
+
+      {/* Controls toolbar */}
+      {data && (data.total > 0 || hasAnyFilter || hasSubFilter || data.manufacturer.groups > 0) && (
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {hasSubFilter && (
               <button
                 type="button"
-                onClick={() => setListParam("sub", [])}
-                className="inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => setFiltersOpen((open) => !open)}
+                aria-expanded={filtersOpen}
+                aria-controls="manufacturer-subcategories-panel"
+                className={`inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  filtersOpen || selectedSubs.length > 0
+                    ? "border-primary/40 bg-accent text-accent-foreground hover:bg-accent/80"
+                    : "border-border bg-card text-foreground hover:bg-accent/60"
+                }`}
               >
-                Ресетирај сè
+                <SlidersHorizontal className="h-4 w-4 text-primary" aria-hidden="true" />
+                <span>Подкатегории</span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${
+                    selectedSubs.length > 0
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-muted text-muted-foreground"
+                  }`}
+                >
+                  {selectedSubs.length > 0 ? selectedSubs.length : data.subcategories.length}
+                </span>
+                <ChevronDown
+                  className={`h-4 w-4 text-muted-foreground transition-transform duration-200 ease-out motion-reduce:transition-none ${
+                    filtersOpen ? "rotate-180" : ""
+                  }`}
+                  aria-hidden="true"
+                />
               </button>
+            )}
+
+            <OnSaleFilterButton active={onSaleOnly} onToggle={toggleOnSale} />
+
+            <MarketFilterMobileButton
+              open={mobileMarketsOpen}
+              selectedCount={selectedMarkets.length}
+              panelId="manufacturer-mobile-markets-panel"
+              onToggle={() => setMobileMarketsOpen((open) => !open)}
+            />
+
+            <p className="text-sm tabular-nums text-muted-foreground">
+              {hasAnyFilter
+                ? `Прикажани ${data.total} од ${data.manufacturer.groups} производи`
+                : `${data.total} ${data.total === 1 ? "производ" : "производи"}`}
+            </p>
+          </div>
+
+          {data.total > 0 && (
+            <div className="flex flex-wrap items-center gap-3">
+              <SortControl
+                sortBy={sortBy}
+                sortDir={sortDir}
+                onSortByChange={handleSortByChange}
+                onToggleDir={handleToggleSortDir}
+              />
+              <PerPageControl
+                perPage={perPage}
+                onChange={(next) => updateParams({ per_page: String(next), page: "1" })}
+              />
             </div>
           )}
+        </div>
+      )}
 
-          {/* Collapsible subcategory filter drawer */}
-          {hasSubFilter && data && (
-            <div
-              id="manufacturer-subcategories-panel"
-              aria-hidden={!filtersOpen}
-              className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${
-                filtersOpen ? "mt-3 grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
-              }`}
+      {/* Active subcategory pills when drawer is collapsed */}
+      {hasSubFilter && !filtersOpen && activeSubItems.length > 0 && (
+        <div
+          aria-label="Активни филтри по подкатегорија"
+          className="mt-3 flex flex-wrap items-center gap-2"
+        >
+          {activeSubItems.map((item) => {
+            const key = subCategoryKey(item.main_category, item.sub_category);
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => toggleSubCategory(key)}
+                aria-label={`Отстрани филтер ${item.sub_category}`}
+                className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-full border border-primary/25 bg-accent px-3 py-1 text-xs font-semibold text-accent-foreground transition-colors duration-150 hover:bg-accent/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span>{formatSubLabel(item.main_category, item.sub_category)}</span>
+                <span className="tabular-nums opacity-75">({item.count})</span>
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setListParam("sub", [])}
+            className="inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Ресетирај сè
+          </button>
+        </div>
+      )}
+
+      {/* Collapsible subcategory filter drawer */}
+      {hasSubFilter && data && (
+        <div
+          id="manufacturer-subcategories-panel"
+          aria-hidden={!filtersOpen}
+          className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${
+            filtersOpen ? "mt-3 grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+          }`}
+        >
+          <div className={`overflow-hidden ${filtersOpen ? "visible" : "invisible"}`}>
+            <section
+              aria-label="Филтер по подкатегорија"
+              className="rounded-xl border border-border bg-card p-4 shadow-sm"
             >
-              <div className={`overflow-hidden ${filtersOpen ? "visible" : "invisible"}`}>
-                <section
-                  aria-label="Филтер по подкатегорија"
-                  className="rounded-xl border border-border bg-card/70 p-4 shadow-sm"
-                >
-                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-xs font-medium text-muted-foreground">
-                      Изберете една или повеќе подкатегории за да ги филтрирате резултатите
-                    </p>
-                    {selectedSubs.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setListParam("sub", [])}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <X className="h-3.5 w-3.5" aria-hidden="true" />
-                        Ресетирај ({selectedSubs.length})
-                      </button>
-                    )}
-                  </div>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-medium text-muted-foreground">
+                  Изберете една или повеќе подкатегории за да ги филтрирате производите
+                </p>
+                {selectedSubs.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setListParam("sub", [])}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-primary transition-colors duration-150 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Ресетирај ({selectedSubs.length})</span>
+                  </button>
+                )}
+              </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setListParam("sub", [])}
+                  aria-pressed={selectedSubs.length === 0}
+                  className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    selectedSubs.length === 0
+                      ? "border-transparent bg-primary text-primary-foreground"
+                      : "border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground"
+                  }`}
+                >
+                  <span>Сите</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-xs tabular-nums ${
+                      selectedSubs.length === 0
+                        ? "bg-primary-foreground/20 text-primary-foreground"
+                        : "bg-muted text-muted-foreground"
+                    }`}
+                  >
+                    {data.manufacturer.groups}
+                  </span>
+                </button>
+
+                {data.subcategories.map((item) => {
+                  const key = subCategoryKey(item.main_category, item.sub_category);
+                  const active =
+                    selectedSubs.includes(key) || selectedSubs.includes(item.sub_category);
+                  const label = formatSubLabel(item.main_category, item.sub_category);
+
+                  return (
                     <button
+                      key={key}
                       type="button"
-                      onClick={() => setListParam("sub", [])}
-                      aria-pressed={selectedSubs.length === 0}
+                      onClick={() => toggleSubCategory(key)}
+                      aria-pressed={active}
+                      title={`${item.main_category} / ${item.sub_category}`}
                       className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                        selectedSubs.length === 0
+                        active
                           ? "border-transparent bg-primary text-primary-foreground"
                           : "border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground"
                       }`}
                     >
-                      <span>Сите</span>
+                      <span>{label}</span>
                       <span
                         className={`rounded-full px-1.5 py-0.5 text-xs tabular-nums ${
-                          selectedSubs.length === 0
+                          active
                             ? "bg-primary-foreground/20 text-primary-foreground"
                             : "bg-muted text-muted-foreground"
                         }`}
                       >
-                        {data.manufacturer.groups}
+                        {item.count}
                       </span>
                     </button>
-
-                    {data.subcategories.map((item) => {
-                      const key = subCategoryKey(item.main_category, item.sub_category);
-                      const active =
-                        selectedSubs.includes(key) || selectedSubs.includes(item.sub_category);
-                      const label = formatSubLabel(item.main_category, item.sub_category);
-
-                      return (
-                        <button
-                          key={key}
-                          type="button"
-                          onClick={() => toggleSubCategory(key)}
-                          aria-pressed={active}
-                          title={`${item.main_category} / ${item.sub_category}`}
-                          className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                            active
-                              ? "border-transparent bg-primary text-primary-foreground"
-                              : "border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground"
-                          }`}
-                        >
-                          <span>{label}</span>
-                          <span
-                            className={`rounded-full px-1.5 py-0.5 text-xs tabular-nums ${
-                              active
-                                ? "bg-primary-foreground/20 text-primary-foreground"
-                                : "bg-muted text-muted-foreground"
-                            }`}
-                          >
-                            {item.count}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
+                  );
+                })}
               </div>
-            </div>
-          )}
+            </section>
+          </div>
+        </div>
+      )}
     </CatalogShell>
   );
 };

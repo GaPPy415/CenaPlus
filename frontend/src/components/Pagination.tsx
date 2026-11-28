@@ -31,18 +31,24 @@ const Pagination = ({ page, totalPages, onPageChange }: PaginationProps) => {
 
   const goTo = (value: string) => {
     const parsed = parseInt(value, 10);
-    if (parsed >= 1 && parsed <= totalPages) onPageChange(parsed);
+    if (parsed >= 1 && parsed <= totalPages && parsed !== page) {
+      onPageChange(parsed);
+    }
+    setPageInput("");
   };
+
+  const navBtnClass =
+    "inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-border bg-card text-muted-foreground shadow-sm transition-colors hover:border-primary/40 hover:bg-accent/60 hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-border disabled:hover:bg-card disabled:hover:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
   return (
     <nav aria-label="Пагинација" className="mt-8 flex flex-col items-center gap-3">
-      <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center justify-center gap-1.5">
         <button
           type="button"
           onClick={() => onPageChange(1)}
           disabled={page === 1}
           aria-label="Прва страна"
-          className="rounded-lg bg-muted p-2 text-muted-foreground transition-colors hover:bg-accent disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={navBtnClass}
         >
           <ChevronsLeft className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -51,14 +57,18 @@ const Pagination = ({ page, totalPages, onPageChange }: PaginationProps) => {
           onClick={() => onPageChange(Math.max(1, page - 1))}
           disabled={page === 1}
           aria-label="Претходна страна"
-          className="rounded-lg bg-muted p-2 text-muted-foreground transition-colors hover:bg-accent disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={navBtnClass}
         >
           <ChevronLeft className="h-4 w-4" aria-hidden="true" />
         </button>
 
         {pages.map((value, index) =>
           value === "..." ? (
-            <span key={`ellipsis-${index}`} className="px-2 text-sm text-muted-foreground" aria-hidden="true">
+            <span
+              key={`ellipsis-${index}`}
+              className="px-1.5 text-sm text-muted-foreground"
+              aria-hidden="true"
+            >
               …
             </span>
           ) : (
@@ -68,10 +78,10 @@ const Pagination = ({ page, totalPages, onPageChange }: PaginationProps) => {
               onClick={() => onPageChange(value)}
               aria-label={`Страна ${value}`}
               aria-current={page === value ? "page" : undefined}
-              className={`h-9 w-9 rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+              className={`inline-flex h-9 min-w-[36px] cursor-pointer items-center justify-center rounded-lg border px-2 text-sm font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                 page === value
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-muted text-muted-foreground hover:bg-accent"
+                  ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                  : "border-border bg-card text-foreground shadow-sm hover:border-primary/40 hover:bg-accent/60 hover:text-accent-foreground"
               }`}
             >
               {value}
@@ -84,7 +94,7 @@ const Pagination = ({ page, totalPages, onPageChange }: PaginationProps) => {
           onClick={() => onPageChange(Math.min(totalPages, page + 1))}
           disabled={page === totalPages}
           aria-label="Следна страна"
-          className="rounded-lg bg-muted p-2 text-muted-foreground transition-colors hover:bg-accent disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={navBtnClass}
         >
           <ChevronRight className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -93,13 +103,13 @@ const Pagination = ({ page, totalPages, onPageChange }: PaginationProps) => {
           onClick={() => onPageChange(totalPages)}
           disabled={page === totalPages}
           aria-label="Последна страна"
-          className="rounded-lg bg-muted p-2 text-muted-foreground transition-colors hover:bg-accent disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={navBtnClass}
         >
           <ChevronsRight className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
 
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-center gap-2 text-sm tabular-nums text-muted-foreground">
         <label htmlFor="go-to-page">Оди на страна</label>
         <input
           id="go-to-page"
@@ -111,9 +121,11 @@ const Pagination = ({ page, totalPages, onPageChange }: PaginationProps) => {
           onKeyDown={(e) => {
             if (e.key === "Enter") goTo(pageInput);
           }}
-          onBlur={() => goTo(pageInput)}
+          onBlur={() => {
+            if (pageInput.trim()) goTo(pageInput);
+          }}
           placeholder={String(page)}
-          className="h-8 w-16 rounded-md border border-border bg-background text-center text-sm font-medium text-foreground outline-none focus:ring-2 focus:ring-primary [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+          className="h-9 w-16 rounded-lg border border-input bg-card text-center text-sm font-semibold tabular-nums text-foreground shadow-sm outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-ring [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
         />
         <span>од {totalPages}</span>
       </div>

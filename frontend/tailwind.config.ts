@@ -15,10 +15,16 @@ export default {
     },
     extend: {
       fontFamily: {
-        sans: ['DM Sans', 'Inter', 'sans-serif'],
-        heading: ['Inter', 'sans-serif'],
+        sans: ['Manrope', 'system-ui', 'sans-serif'],
+        heading: ['Bitter', 'Georgia', 'serif'],
       },
       colors: {
+        best: {
+          DEFAULT: "hsl(var(--best))",
+          soft: "hsl(var(--best-soft))",
+          "soft-foreground": "hsl(var(--best-soft-foreground))",
+          border: "hsl(var(--best-border))",
+        },
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",

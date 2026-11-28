@@ -1,40 +1,38 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
   :root {
-    --background: 120 20% 98%;
-    --foreground: 220 20% 10%;
+    --background: 220 18% 97%;
+    --foreground: 218 46% 10%;
 
     --card: 0 0% 100%;
-    --card-foreground: 220 20% 10%;
+    --card-foreground: 218 46% 10%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 220 20% 10%;
+    --popover-foreground: 218 46% 10%;
 
-    --primary: 142 55% 40%;
+    --primary: 177 82% 24%;
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 35 90% 55%;
-    --secondary-foreground: 0 0% 100%;
+    --secondary: 39 91% 47%;
+    --secondary-foreground: 218 46% 10%;
 
-    --muted: 120 10% 94%;
-    --muted-foreground: 220 10% 45%;
+    --muted: 216 18% 93%;
+    --muted-foreground: 216 14% 42%;
 
-    --accent: 142 30% 92%;
-    --accent-foreground: 142 55% 25%;
+    --accent: 176 42% 93%;
+    --accent-foreground: 177 78% 20%;
 
     --destructive: 0 84.2% 60.2%;
     --destructive-foreground: 210 40% 98%;
 
-    --border: 120 10% 88%;
-    --input: 120 10% 88%;
-    --ring: 142 55% 40%;
+    --border: 216 20% 91%;
+    --input: 216 20% 88%;
+    --ring: 177 82% 24%;
 
-    --radius: 0.75rem;
+    --radius: 0.625rem;
 
     --sidebar-background: 0 0% 98%;
     --sidebar-foreground: 240 5.3% 26.1%;
@@ -45,7 +43,7 @@
     --sidebar-border: 220 13% 91%;
     --sidebar-ring: 217.2 91.2% 59.8%;
 
-    /* Custom tokens */
+    /* Market brand tokens */
     --market-reptil: 163 97% 26%;
     --market-zito: 148 100% 34%;
     --market-kam: 357 85% 51%;
@@ -59,45 +57,60 @@
     --market-spar: 146 100% 29.2%;
     --market-kipper: 358 85% 52%;
 
-    --price-best: 142 55% 40%;
+    --price-best: 151 83% 30%;
     --price-worst: 0 60% 55%;
 
-    --sale: 352 76% 46%;
-    --sale-foreground: 0 0% 100%;
-    --sale-soft: 352 80% 96%;
-    --sale-soft-foreground: 352 78% 36%;
-    --sale-border: 352 70% 84%;
+    --best: 151 83% 30%;
+    --best-soft: 151 60% 94%;
+    --best-soft-foreground: 151 82% 22%;
+    --best-border: 151 55% 78%;
 
-    --shadow-card: 0 2px 12px -2px hsl(220 20% 10% / 0.08);
-    --shadow-card-hover: 0 8px 24px -4px hsl(220 20% 10% / 0.12);
+    --sale: 355 72% 48%;
+    --sale-foreground: 0 0% 100%;
+    --sale-soft: 355 82% 96%;
+    --sale-soft-foreground: 355 76% 36%;
+    --sale-border: 355 72% 84%;
+
+    --shadow-card: 0 1px 2px hsl(218 46% 10% / 0.04);
+    --shadow-card-hover: 0 6px 18px -6px hsl(218 46% 10% / 0.14);
   }
 
   .dark {
-    --background: 220 20% 8%;
-    --foreground: 120 10% 94%;
-    --card: 220 20% 12%;
-    --card-foreground: 120 10% 94%;
-    --popover: 220 20% 12%;
-    --popover-foreground: 120 10% 94%;
-    --primary: 142 55% 45%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 35 90% 55%;
-    --secondary-foreground: 0 0% 100%;
-    --muted: 220 15% 18%;
-    --muted-foreground: 220 10% 60%;
-    --accent: 142 30% 18%;
-    --accent-foreground: 142 55% 70%;
+    --background: 212 37% 7%;
+    --foreground: 210 33% 95%;
+    --card: 213 33% 11%;
+    --card-foreground: 210 33% 95%;
+    --popover: 213 33% 11%;
+    --popover-foreground: 210 33% 95%;
+    --primary: 176 70% 45%;
+    --primary-foreground: 176 60% 8%;
+    --secondary: 39 91% 47%;
+    --secondary-foreground: 218 46% 10%;
+    --muted: 214 26% 16%;
+    --muted-foreground: 214 16% 64%;
+    --accent: 177 45% 16%;
+    --accent-foreground: 176 72% 72%;
     --destructive: 0 62.8% 30.6%;
     --destructive-foreground: 210 40% 98%;
-    --border: 220 15% 22%;
-    --input: 220 15% 22%;
-    --ring: 142 55% 45%;
+    --border: 213 31% 19%;
+    --input: 213 31% 22%;
+    --ring: 176 70% 45%;
 
-    --sale: 352 72% 52%;
+    --price-best: 152 69% 48%;
+
+    --best: 152 69% 48%;
+    --best-soft: 152 45% 15%;
+    --best-soft-foreground: 152 72% 72%;
+    --best-border: 152 45% 28%;
+
+    --sale: 355 74% 56%;
     --sale-foreground: 0 0% 100%;
-    --sale-soft: 352 55% 20%;
-    --sale-soft-foreground: 352 90% 78%;
-    --sale-border: 352 55% 34%;
+    --sale-soft: 355 48% 18%;
+    --sale-soft-foreground: 355 90% 78%;
+    --sale-border: 355 50% 34%;
+
+    --shadow-card: 0 1px 2px hsl(0 0% 0% / 0.3);
+    --shadow-card-hover: 0 6px 18px -6px hsl(0 0% 0% / 0.55);
   }
 }
 
@@ -106,39 +119,65 @@
     @apply border-border;
   }
 
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
   body {
-    @apply bg-background text-foreground;
-    font-family: 'DM Sans', 'Inter', sans-serif;
+    @apply bg-background text-foreground antialiased;
+    font-family: 'Manrope', system-ui, sans-serif;
   }
 
   h1, h2, h3, h4, h5, h6 {
-    font-family: 'Inter', sans-serif;
+    font-family: 'Bitter', Georgia, serif;
+    @apply tracking-tight;
+  }
+
+  .price,
+  [data-price] {
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }
 
 @layer components {
   .category-card {
-    @apply bg-card rounded-xl border border-border p-5 cursor-pointer transition-all duration-200;
+    @apply bg-card rounded-xl border border-border p-5 cursor-pointer transition-colors duration-150;
     box-shadow: var(--shadow-card);
   }
   .category-card:hover {
+    @apply border-primary/40;
     box-shadow: var(--shadow-card-hover);
-    @apply border-primary/30 -translate-y-0.5;
   }
 
   .product-card {
-    @apply bg-card rounded-xl border border-border transition-all duration-200;
+    @apply bg-card rounded-xl border border-border transition-[border-color,box-shadow] duration-150;
     box-shadow: var(--shadow-card);
   }
   .product-card:hover {
+    @apply border-primary/30;
     box-shadow: var(--shadow-card-hover);
   }
 
   .price-best {
-    @apply text-accent-foreground font-bold;
+    @apply text-best font-bold tabular-nums;
   }
 
   .price-row {
-    @apply flex items-center justify-between py-2 px-3 border-b border-border last:border-b-0;
+    @apply flex items-center justify-between py-2 px-3 border-b border-border last:border-b-0 tabular-nums;
+  }
+
+  .image-stage {
+    @apply bg-white flex items-center justify-center overflow-hidden;
   }
 }

@@ -1,0 +1,14 @@
+{
+  "name": "CenaPlus",
+  "short_name": "CenaPlus",
+  "description": "Споредба на цени во македонски маркети",
+  "lang": "mk",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#0B6E69",
+  "background_color": "#F6F7F9",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
