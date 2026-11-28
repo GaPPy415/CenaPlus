@@ -1,5 +1,6 @@
+"""CenaPlus FastAPI entrypoint — thin route handlers over materialized read models."""
+
 from contextlib import contextmanager
-from enum import Enum
 import os
 import uuid as uuid_lib
 
@@ -10,16 +11,28 @@ import psycopg2
 from psycopg2.extras import RealDictCursor
 from psycopg2.pool import ThreadedConnectionPool
 
+from backend.catalog_queries import (
+    PerPage,
+    RESOLVE_MANUFACTURER_SQL,
+    SearchSortBy,
+    SortBy,
+    SortDir,
+    build_listing_filters,
+    match_manufacturer_subcategories,
+    normalize_list_param,
+    resolve_order_by,
+    resolve_search_order_by,
+    unwrap_param,
+)
 from backend.data.constants import CATEGORIES
-from backend.data.text_utils import normalize_string, strip_quantity_tokens
+from backend.data.text_utils import normalize_string
+from backend.search_service import (
+    SEARCH_WORD_SIMILARITY_THRESHOLD,
+    run_product_search,
+    run_suggestions,
+)
 
 app = FastAPI()
-
-# `/search` uses pg_trgm over the canonical product name; a name is a match when
-# similarity clears this floor. Brands live outside product_name, so the query
-# matches manufacturer names too. Results are capped so broad terms stay fast.
-SEARCH_SIMILARITY_THRESHOLD = 0.8
-SEARCH_MAX_RESULTS = 500
 
 
 def _create_pool() -> ThreadedConnectionPool:
@@ -49,8 +62,7 @@ def get_cursor():
 
     Each newly opened connection sets autocommit=True (so read-only endpoints
     never sit 'idle in transaction' holding ACCESS SHARE locks) and aligns
-    pg_trgm.similarity_threshold with SEARCH_SIMILARITY_THRESHOLD so GIN index
-    scans prune non-matches before touching heap pages.
+    pg_trgm.word_similarity_threshold for typo-tolerant search fallback.
     """
     conn = db_pool.getconn()
     broken = False
@@ -59,8 +71,8 @@ def get_cursor():
             conn.autocommit = True
             with conn.cursor() as init_cur:
                 init_cur.execute(
-                    "SELECT set_config('pg_trgm.similarity_threshold', %s, false)",
-                    (str(SEARCH_SIMILARITY_THRESHOLD),),
+                    "SELECT set_config('pg_trgm.word_similarity_threshold', %s, false)",
+                    (str(SEARCH_WORD_SIMILARITY_THRESHOLD),),
                 )
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             yield cur
@@ -83,119 +95,6 @@ app.add_middleware(
 )
 
 
-class PerPage(int, Enum):
-    twelve = 12
-    twenty_four = 24
-    thirty_six = 36
-
-
-class SortBy(str, Enum):
-    name = "name"
-    price = "price"
-    discount = "discount"
-    discount_amount = "discount_amount"
-    markets = "markets"
-
-
-class SearchSortBy(str, Enum):
-    relevance = "relevance"
-    name = "name"
-    price = "price"
-    discount = "discount"
-    discount_amount = "discount_amount"
-    markets = "markets"
-
-
-class SortDir(str, Enum):
-    asc = "asc"
-    desc = "desc"
-
-
-_DEFAULT_SORT_DIR: dict[SortBy, SortDir] = {
-    SortBy.name: SortDir.asc,
-    SortBy.price: SortDir.asc,
-    SortBy.discount: SortDir.desc,
-    SortBy.discount_amount: SortDir.desc,
-    SortBy.markets: SortDir.desc,
-}
-
-_DEFAULT_SEARCH_SORT_DIR: dict[SearchSortBy, SortDir] = {
-    SearchSortBy.relevance: SortDir.desc,
-    SearchSortBy.name: SortDir.asc,
-    SearchSortBy.price: SortDir.asc,
-    SearchSortBy.discount: SortDir.desc,
-    SearchSortBy.discount_amount: SortDir.desc,
-    SearchSortBy.markets: SortDir.desc,
-}
-
-_ORDER_BY_SQL: dict[tuple[SortBy, SortDir], str] = {
-    (SortBy.name, SortDir.asc): "group_name ASC",
-    (SortBy.name, SortDir.desc): "group_name DESC",
-    (SortBy.price, SortDir.asc): "min_price ASC NULLS LAST, group_name ASC",
-    (SortBy.price, SortDir.desc): "min_price DESC NULLS LAST, group_name ASC",
-    (SortBy.discount, SortDir.desc): "max_discount_pct DESC NULLS LAST, max_discount_amount DESC NULLS LAST, min_price ASC NULLS LAST, group_name ASC",
-    (SortBy.discount, SortDir.asc): "max_discount_pct ASC NULLS LAST, max_discount_amount ASC NULLS LAST, min_price ASC NULLS LAST, group_name ASC",
-    (SortBy.discount_amount, SortDir.desc): "max_discount_amount DESC NULLS LAST, max_discount_pct DESC NULLS LAST, min_price ASC NULLS LAST, group_name ASC",
-    (SortBy.discount_amount, SortDir.asc): "max_discount_amount ASC NULLS LAST, max_discount_pct ASC NULLS LAST, min_price ASC NULLS LAST, group_name ASC",
-    (SortBy.markets, SortDir.desc): "market_count DESC, min_price ASC NULLS LAST, group_name ASC",
-    (SortBy.markets, SortDir.asc): "market_count ASC, min_price ASC NULLS LAST, group_name ASC",
-}
-
-_SEARCH_ORDER_BY_SQL: dict[tuple[SearchSortBy, SortDir], str] = {
-    (SearchSortBy.relevance, SortDir.desc): "similarity DESC, group_name ASC",
-    (SearchSortBy.relevance, SortDir.asc): "similarity ASC, group_name ASC",
-    **{(SearchSortBy(k.value), d): sql for (k, d), sql in _ORDER_BY_SQL.items()},
-}
-
-
-def _unwrap_param(value):
-    """Unwrap FastAPI Query/Param defaults when endpoint functions are called directly."""
-    return getattr(value, "default", value)
-
-
-def _resolve_order_by(sort: SortBy | str | object, order: SortDir | str | None | object) -> str:
-    """Resolve (sort, order) to a static ORDER BY clause, tolerating direct Python calls."""
-    sort_val = _unwrap_param(sort)
-    sort_raw = getattr(sort_val, "value", sort_val)
-    try:
-        sort_by = SortBy(sort_raw) if isinstance(sort_raw, str) else SortBy.name
-    except ValueError:
-        sort_by = SortBy.name
-
-    order_val = _unwrap_param(order)
-    order_raw = getattr(order_val, "value", order_val)
-    try:
-        sort_dir = SortDir(order_raw) if isinstance(order_raw, str) else _DEFAULT_SORT_DIR[sort_by]
-    except ValueError:
-        sort_dir = _DEFAULT_SORT_DIR[sort_by]
-
-    return _ORDER_BY_SQL[(sort_by, sort_dir)]
-
-
-def _resolve_search_order_by(
-    sort: SearchSortBy | str | object,
-    order: SortDir | str | None | object,
-) -> str:
-    """Resolve (sort, order) for /search, supporting relevance alongside catalog sorts."""
-    sort_val = _unwrap_param(sort)
-    sort_raw = getattr(sort_val, "value", sort_val)
-    try:
-        sort_by = SearchSortBy(sort_raw) if isinstance(sort_raw, str) else SearchSortBy.relevance
-    except ValueError:
-        sort_by = SearchSortBy.relevance
-
-    order_val = _unwrap_param(order)
-    order_raw = getattr(order_val, "value", order_val)
-    try:
-        sort_dir = (
-            SortDir(order_raw) if isinstance(order_raw, str) else _DEFAULT_SEARCH_SORT_DIR[sort_by]
-        )
-    except ValueError:
-        sort_dir = _DEFAULT_SEARCH_SORT_DIR[sort_by]
-
-    return _SEARCH_ORDER_BY_SQL[(sort_by, sort_dir)]
-
-
 @app.get("/health")
 def health_check():
     return {"status": "healthy"}
@@ -204,58 +103,6 @@ def health_check():
 @app.get("/categories")
 def get_categories():
     return {k: v for k, v in CATEGORIES.items()}
-
-
-SEARCH_SQL_TEMPLATE = """
-    WITH candidates AS MATERIALIZED (
-        SELECT g.id, similarity(g.product_name, %s) AS sim
-        FROM groups g
-        WHERE g.product_name %% %s
-          AND similarity(g.product_name, %s) >= %s
-        UNION ALL
-        SELECT g.id, similarity(m.canonical_name, %s) AS sim
-        FROM manufacturers m
-        JOIN groups g ON g.manufacturer_id = m.id
-        WHERE m.canonical_name %% %s
-          AND similarity(m.canonical_name, %s) >= %s
-    ),
-    matched AS (
-        SELECT id, max(sim) AS similarity FROM candidates GROUP BY id
-    ),
-    filtered AS MATERIALIZED (
-        SELECT gp.group_id,
-               gp.group_name,
-               gp.main_category,
-               gp.sub_category,
-               gp.min_price,
-               gp.max_discount_pct,
-               gp.max_discount_amount,
-               gp.market_count,
-               gp.products,
-               matched.similarity
-        FROM matched
-        JOIN grouped_products gp ON gp.group_id = matched.id
-        {where_clause}
-        ORDER BY matched.similarity DESC, gp.group_name ASC
-        LIMIT %s
-    )
-    SELECT (SELECT count(*)::int FROM filtered) AS total,
-           COALESCE(
-               (SELECT json_agg(row_to_json(p))
-                FROM (
-                    SELECT group_id,
-                           group_name,
-                           main_category,
-                           sub_category,
-                           similarity,
-                           products
-                    FROM filtered
-                    ORDER BY {order_by_sql}
-                    LIMIT %s OFFSET %s
-                ) p),
-               '[]'::json
-           ) AS data
-"""
 
 
 @app.get("/search")
@@ -268,159 +115,33 @@ def search_products(
     sort: SearchSortBy = Query(SearchSortBy.relevance),
     order: SortDir | None = Query(None),
 ):
-    """Fuzzy product search (pg_trgm), paginated and capped at SEARCH_MAX_RESULTS.
-
-    Every value is passed as a bound parameter — the query text is never
-    assembled from user input, so `%`, quotes and `;` cannot alter it.
-    """
-    needle = strip_quantity_tokens(normalize_string(q)) or (normalize_string(q) or q.strip().lower())
-    page_value = max(1, int(_unwrap_param(page)))
-    raw_per_page = _unwrap_param(per_page)
+    page_value = max(1, int(unwrap_param(page)))
+    raw_per_page = unwrap_param(per_page)
     per_page_value = int(getattr(raw_per_page, "value", raw_per_page))
-    offset = per_page_value * (page_value - 1)
-    raw_markets = _unwrap_param(market)
-    active_markets = (
-        [m for m in raw_markets if (m or "").strip()]
-        if isinstance(raw_markets, (list, tuple))
-        else []
-    )
-    only_on_sale = _unwrap_param(on_sale) is True
-    order_by_sql = _resolve_search_order_by(sort, order)
-
-    where_sql, filter_params = _build_listing_filters(
-        [],
-        [],
-        markets=active_markets,
-        on_sale=only_on_sale,
-    )
-    where_clause = f"WHERE {where_sql}" if where_sql else ""
-    sql = SEARCH_SQL_TEMPLATE.format(where_clause=where_clause, order_by_sql=order_by_sql)
+    active_markets = normalize_list_param(market)
+    only_on_sale = unwrap_param(on_sale) is True
+    order_by_sql = resolve_search_order_by(sort, order)
 
     with get_cursor() as cur:
-        cur.execute(
-            sql,
-            (
-                needle,
-                needle,
-                needle,
-                SEARCH_SIMILARITY_THRESHOLD,
-                needle,
-                needle,
-                needle,
-                SEARCH_SIMILARITY_THRESHOLD,
-                *filter_params,
-                SEARCH_MAX_RESULTS,
-                per_page_value,
-                offset,
-            ),
+        return run_product_search(
+            cur,
+            query=q,
+            page=page_value,
+            per_page=per_page_value,
+            markets=active_markets,
+            on_sale=only_on_sale,
+            order_by_sql=order_by_sql,
         )
-        result = cur.fetchone()
-
-    return {
-        "total": result["total"],
-        "page": page_value,
-        "per_page": per_page_value,
-        "data": result["data"],
-    }
 
 
-def _build_listing_filters(
-    base_clauses: list[str],
-    base_params: list,
-    *,
-    sub_keys: list[str] | None = None,
-    markets: list[str] | None = None,
-    on_sale: bool = False,
-) -> tuple[str, list]:
-    """Assemble static WHERE predicates + bound params for grouped_products listings.
-
-    When both `markets` and `on_sale` are active, `sale_markets && %s::text[]`
-    ensures we match only groups that are actually discounted in at least one
-    selected market.
-    """
-    clauses = list(base_clauses)
-    params = list(base_params)
-    if sub_keys:
-        clauses.append("(main_category || '::' || sub_category) = ANY(%s::text[])")
-        params.append(sub_keys)
-    if markets and on_sale:
-        clauses.append("sale_markets && %s::text[]")
-        params.append(markets)
-    elif markets:
-        clauses.append("markets && %s::text[]")
-        params.append(markets)
-    elif on_sale:
-        clauses.append("on_sale = true")
-    return " AND ".join(clauses), params
-
-RESOLVE_MANUFACTURER_SQL = """
-    WITH RECURSIVE seed AS (
-        SELECT m.id, m.canonical_name, m.display_name, m.merged_into, 0 AS priority
-        FROM manufacturers m
-        WHERE m.canonical_name = %s
-        UNION
-        SELECT m.id, m.canonical_name, m.display_name, m.merged_into, 1 AS priority
-        FROM manufacturers m
-        JOIN manufacturer_aliases a ON a.manufacturer_id = m.id
-        WHERE a.alias = %s
-    ),
-    chain AS (
-        SELECT id, canonical_name, display_name, merged_into, priority, 0 AS depth
-        FROM seed
-        UNION ALL
-        SELECT m.id, m.canonical_name, m.display_name, m.merged_into,
-               c.priority, c.depth + 1
-        FROM manufacturers m
-        JOIN chain c ON m.id = c.merged_into
-        WHERE c.merged_into IS NOT NULL AND c.depth < 16
-    ),
-    resolved AS (
-        SELECT id, canonical_name, display_name
-        FROM chain
-        WHERE merged_into IS NULL
-        ORDER BY priority, depth
-        LIMIT 1
-    )
-    SELECT r.id,
-           r.canonical_name,
-           r.display_name,
-           COALESCE(ms.groups, 0) AS groups,
-           COALESCE(ms.categories, 0) AS categories,
-           COALESCE(ms.markets, 0) AS markets,
-           ms.last_updated,
-           COALESCE(ms.subcategories, '[]'::jsonb) AS subcategories
-    FROM resolved r
-    LEFT JOIN manufacturer_stats ms ON ms.manufacturer_id = r.id
-"""
-
-
-def _match_manufacturer_subcategories(
-    available: list[dict],
-    requested: list[str],
-) -> tuple[list[str], int]:
-    """Match requested `sub_category` params (`main::sub` or plain `sub`) against
-    precomputed manufacturer subcategories, returning `(exact_keys, filtered_total)`.
-    """
-    pair_filters: set[tuple[str, str]] = set()
-    plain_filters: set[str] = set()
-    for raw in requested:
-        token = (raw or "").strip()
-        if not token:
-            continue
-        if "::" in token:
-            main_cat, sub_cat = token.split("::", 1)
-            pair_filters.add((main_cat, sub_cat))
-        else:
-            plain_filters.add(token)
-
-    matched_keys: list[str] = []
-    total = 0
-    for item in available:
-        mc, sc = item["main_category"], item["sub_category"]
-        if (mc, sc) in pair_filters or sc in plain_filters:
-            matched_keys.append(f"{mc}::{sc}")
-            total += int(item["count"])
-    return matched_keys, total
+@app.get("/suggest")
+def suggest_search(
+    q: str = Query(..., min_length=1),
+    limit: int = Query(6, ge=1, le=10),
+):
+    limit_val = max(1, min(10, int(unwrap_param(limit))))
+    with get_cursor() as cur:
+        return run_suggestions(cur, query=q, limit=limit_val)
 
 
 @app.get("/manufacturer")
@@ -435,16 +156,14 @@ def get_manufacturer_products(
     order: SortDir | None = Query(None),
 ):
     """All grouped products of one manufacturer, across every category."""
-    # `per_page` arrives as the enum through FastAPI, but plain ints are accepted
-    # too so the function stays callable directly (tests, scripts).
-    per_page_value = int(getattr(per_page, "value", per_page))
+    page_value = max(1, int(unwrap_param(page)))
+    raw_per_page = unwrap_param(per_page)
+    per_page_value = int(getattr(raw_per_page, "value", raw_per_page))
     needle = normalize_string(manufacturer_name) or manufacturer_name.strip().lower()
-    raw_subs = sub_category if isinstance(sub_category, (list, tuple)) else []
-    active_sub_filters = [s for s in raw_subs if (s or "").strip()]
-    raw_markets = market if isinstance(market, (list, tuple)) else []
-    active_markets = [m for m in raw_markets if (m or "").strip()]
-    only_on_sale = on_sale is True
-    order_by_sql = _resolve_order_by(sort, order)
+    active_sub_filters = normalize_list_param(sub_category)
+    active_markets = normalize_list_param(market)
+    only_on_sale = unwrap_param(on_sale) is True
+    order_by_sql = resolve_order_by(sort, order)
 
     with get_cursor() as cur:
         cur.execute(RESOLVE_MANUFACTURER_SQL, (needle, needle))
@@ -453,22 +172,20 @@ def get_manufacturer_products(
             raise HTTPException(404, "Manufacturer not found")
 
         subcategories = manufacturer["subcategories"] or []
-        offset = per_page_value * (page - 1)
+        offset = per_page_value * (page_value - 1)
 
         matched_keys: list[str] | None = None
         precomputed_total: int | None = None
         if active_sub_filters:
-            matched_keys, sub_total = _match_manufacturer_subcategories(
+            matched_keys, sub_total = match_manufacturer_subcategories(
                 subcategories, active_sub_filters
             )
             if sub_total == 0:
-                total = 0
-                rows = []
+                total, rows = 0, []
             elif not active_markets and not only_on_sale:
                 precomputed_total = sub_total
         elif manufacturer["groups"] == 0:
-            total = 0
-            rows = []
+            total, rows = 0, []
         elif not active_markets and not only_on_sale:
             precomputed_total = manufacturer["groups"]
 
@@ -476,7 +193,7 @@ def get_manufacturer_products(
             (active_sub_filters and not matched_keys)
             or (not active_sub_filters and manufacturer["groups"] == 0)
         ):
-            where_sql, filter_params = _build_listing_filters(
+            where_sql, filter_params = build_listing_filters(
                 ["manufacturer_id = %s"],
                 [manufacturer["id"]],
                 sub_keys=matched_keys,
@@ -518,7 +235,7 @@ def get_manufacturer_products(
         },
         "subcategories": subcategories,
         "total": total,
-        "page": page,
+        "page": page_value,
         "per_page": per_page_value,
         "data": rows,
     }
@@ -526,11 +243,7 @@ def get_manufacturer_products(
 
 @app.get("/product")
 def get_product_detail(g_id: str = Query(..., description="Group id (uuid)")):
-    """Everything about one grouped product: metadata, price stats, per-market offers.
-
-    Both in-stock and out-of-stock offers are returned (the listing view hides
-    unavailable rows, this page is where they belong).
-    """
+    """Everything about one grouped product: metadata, price stats, per-market offers."""
     try:
         group_id = str(uuid_lib.UUID(g_id))
     except (ValueError, AttributeError, TypeError):
@@ -580,7 +293,6 @@ def get_product_detail(g_id: str = Query(..., description="Group id (uuid)")):
         )
         offers = cur.fetchall()
 
-        # Newest scraped change per market = when that store's data was last refreshed.
         markets = sorted({o["market"] for o in offers})
         market_updates: dict = {}
         if markets:
@@ -632,18 +344,13 @@ def _list_category_products(
     if sub_category is not None and sub_category not in CATEGORIES[main_category]:
         raise HTTPException(404, "Sub-category not found")
 
-    page_value = max(1, int(_unwrap_param(page)))
-    raw_per_page = _unwrap_param(per_page)
+    page_value = max(1, int(unwrap_param(page)))
+    raw_per_page = unwrap_param(per_page)
     per_page_value = int(getattr(raw_per_page, "value", raw_per_page))
     offset = per_page_value * (page_value - 1)
-    raw_markets = _unwrap_param(market)
-    active_markets = (
-        [m for m in raw_markets if (m or "").strip()]
-        if isinstance(raw_markets, (list, tuple))
-        else []
-    )
-    only_on_sale = _unwrap_param(on_sale) is True
-    order_by_sql = _resolve_order_by(sort, order)
+    active_markets = normalize_list_param(market)
+    only_on_sale = unwrap_param(on_sale) is True
+    order_by_sql = resolve_order_by(sort, order)
 
     base_clauses = ["main_category = %s"]
     base_params: list = [main_category]
@@ -651,7 +358,7 @@ def _list_category_products(
         base_clauses.append("sub_category = %s")
         base_params.append(sub_category)
 
-    where_sql, filter_params = _build_listing_filters(
+    where_sql, filter_params = build_listing_filters(
         base_clauses,
         base_params,
         markets=active_markets,
@@ -660,11 +367,7 @@ def _list_category_products(
 
     with get_cursor() as cur:
         cur.execute(
-            """
-            SELECT total, subcategories
-            FROM category_stats
-            WHERE main_category = %s
-            """,
+            "SELECT total, subcategories FROM category_stats WHERE main_category = %s",
             (main_category,),
         )
         stats = cur.fetchone()
@@ -685,8 +388,7 @@ def _list_category_products(
             )
 
         if precomputed_total == 0:
-            rows = []
-            total = 0
+            rows, total = [], 0
         else:
             cur.execute(
                 f"""

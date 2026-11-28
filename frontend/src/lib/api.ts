@@ -25,7 +25,39 @@ export interface ProductsResponse {
   total: number;
   page: number;
   per_page: number;
+  quantity_requested?: string | null;
+  quantity_fallback?: boolean;
   data: GroupedProduct[];
+}
+
+export interface SuggestManufacturer {
+  name: string;
+  display_name: string;
+  groups: number;
+}
+
+export interface SuggestCategory {
+  main_category: string;
+  sub_category: string | null;
+}
+
+export interface SuggestProduct {
+  group_id: string;
+  group_name: string;
+  main_category: string | null;
+  sub_category: string | null;
+  min_price: number | null;
+  market_count: number;
+  on_sale: boolean;
+  image: string | null;
+}
+
+export interface SuggestResponse {
+  query: string;
+  quantity_requested: string | null;
+  manufacturers: SuggestManufacturer[];
+  categories: SuggestCategory[];
+  products: SuggestProduct[];
 }
 
 export interface ProductOffer {
@@ -175,6 +207,16 @@ export async function fetchManufacturer(
   const res = await fetch(url);
   if (res.status === 404) throw new Error("Manufacturer not found");
   if (!res.ok) throw new Error(`Failed to fetch manufacturer: ${res.status}`);
+  return res.json();
+}
+
+export async function fetchSuggestions(
+  query: string,
+  signal?: AbortSignal
+): Promise<SuggestResponse> {
+  const url = `${API_BASE}/suggest?q=${encodeURIComponent(query)}`;
+  const res = await fetch(url, { signal });
+  if (!res.ok) throw new Error(`Suggest failed: ${res.status}`);
   return res.json();
 }
 

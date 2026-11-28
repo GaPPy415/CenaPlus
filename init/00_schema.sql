@@ -193,12 +193,60 @@ CREATE INDEX IF NOT EXISTS idx_products_features_pending
     ON public.products USING btree (id)
     WHERE features_extracted_at IS NULL;
 
+-- ---------------------------------------------------------------------------
+-- Dual-script search helper: fold Cyrillic or Latin text into an ASCII slug
+-- matching Python `backend.data.text_utils.to_search_latin`.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.mk_to_search_latin(input text) RETURNS text
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
+    SELECT btrim(
+        regexp_replace(
+            replace(
+                regexp_replace(
+                    regexp_replace(
+                        regexp_replace(
+                            replace(replace(replace(replace(replace(replace(replace(replace(
+                                translate(
+                                    replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(
+                                        lower(input),
+                                        'љ', 'lj'), 'њ', 'nj'), 'џ', 'dz'), 'ѕ', 'dz'),
+                                        'щ', 'st'), 'ю', 'ju'), 'я', 'ja'), 'dž', 'dz'),
+                                        'ћ', 'c'), 'ђ', 'g'),
+                                    'абвгдежзијклмнопрстуфхцчшѓќйъыэёščćžđǵḱwyq',
+                                    'abvgdezzijklmnoprstufhccsgkjaieescczggkvik'
+                                ),
+                                'x', 'ks'), 'sh', 's'), 'ch', 'c'), 'zh', 'z'),
+                                'gj', 'g'), 'dj', 'g'), 'kj', 'k'), 'dž', 'dz'),
+                            '(\d)\s*[.,]\s*(\d)', '\1' || chr(1) || '\2', 'g'
+                        ),
+                        '[^a-z0-9%' || chr(1) || ']', ' ', 'g'
+                    ),
+                    '\s*%', '%', 'g'
+                ),
+                chr(1), '.'
+            ),
+            '\s+', ' ', 'g'
+        ),
+        ' .'
+    );
+$$;
+
 -- /search: trigram matching over canonical product names + manufacturer names
 CREATE INDEX IF NOT EXISTS idx_groups_product_name_trgm
     ON public.groups USING gin (product_name gin_trgm_ops);
 
 CREATE INDEX IF NOT EXISTS idx_manufacturers_name_trgm
     ON public.manufacturers USING gin (canonical_name gin_trgm_ops);
+
+CREATE INDEX IF NOT EXISTS idx_manufacturers_search_latin_trgm
+    ON public.manufacturers USING gin (
+        public.mk_to_search_latin(canonical_name || ' ' || COALESCE(display_name, '')) gin_trgm_ops
+    );
+
+CREATE INDEX IF NOT EXISTS idx_manufacturer_aliases_search_latin_trgm
+    ON public.manufacturer_aliases USING gin (
+        public.mk_to_search_latin(alias) gin_trgm_ops
+    );
 
 -- ---------------------------------------------------------------------------
 -- Reviewed token spelling aliases for product names (product_name_aliases.py)
@@ -246,51 +294,103 @@ CREATE TABLE IF NOT EXISTS public.scraper_state (
 -- API-facing materialized read models (refreshed CONCURRENTLY by pipeline/scrapers)
 -- ---------------------------------------------------------------------------
 CREATE MATERIALIZED VIEW IF NOT EXISTS public.grouped_products AS
-SELECT g.id AS group_id,
-       g.name AS group_name,
-       g.main_category,
-       g.sub_category,
-       g.manufacturer_id,
-       array_agg(DISTINCT p.market) AS markets,
-       count(DISTINCT p.market)::int AS market_count,
-       min(p.price) AS min_price,
-       bool_or(p.regular_price IS NOT NULL) AS on_sale,
-       COALESCE(
-           array_agg(DISTINCT p.market) FILTER (WHERE p.regular_price IS NOT NULL),
-           '{}'::text[]
-       ) AS sale_markets,
-       max(
+WITH mfr_aliases AS (
+    SELECT manufacturer_id,
+           string_agg(alias, ' ' ORDER BY alias) AS aliases_text
+    FROM public.manufacturer_aliases
+    GROUP BY manufacturer_id
+),
+base AS (
+    SELECT g.id AS group_id,
+           g.name AS group_name,
+           g.product_name,
+           g.main_category,
+           g.sub_category,
+           g.manufacturer_id,
+           m.canonical_name AS manufacturer_name,
+           COALESCE(m.display_name, m.canonical_name) AS manufacturer_display_name,
+           g.quantity_value,
+           g.quantity_unit,
            CASE
-               WHEN p.regular_price IS NOT NULL AND p.price IS NOT NULL AND p.regular_price > p.price
-               THEN GREATEST(1, LEAST(99, round((1.0 - p.price::numeric / p.regular_price) * 100)::int))
-           END
-       ) AS max_discount_pct,
-       max(
+               WHEN g.quantity_unit IN ('g', 'kg', 'ml', 'l') THEN 'mass_vol'
+               WHEN g.quantity_unit = 'pcs' THEN 'pcs'
+           END AS qty_kind,
            CASE
-               WHEN p.regular_price IS NOT NULL AND p.price IS NOT NULL AND p.regular_price > p.price
-               THEN (p.regular_price - p.price)
-           END
-       ) AS max_discount_amount,
-       json_agg(json_build_object(
-           'product_id', p.id,
-           'name', p.name,
-           'price', p.price,
-           'regular_price', p.regular_price,
-           'market', p.market,
-           'in_stock', p.in_stock,
-           'image', p.image,
-           'link', p.link,
-           'singular_price', p.singular_price
-       ) ORDER BY p.price) AS products
-FROM public.groups g
-JOIN public.products p ON p.group_id = g.id
-WHERE p.in_stock = true
-GROUP BY g.id
+               WHEN g.quantity_unit IN ('kg', 'l') THEN (g.quantity_value * 1000)::numeric(14, 3)
+               WHEN g.quantity_unit IN ('g', 'ml', 'pcs') THEN g.quantity_value::numeric(14, 3)
+           END AS base_qty,
+           lower(concat_ws(
+               ' ',
+               g.name,
+               g.product_name,
+               m.canonical_name,
+               m.display_name,
+               ma.aliases_text,
+               g.sub_category,
+               left(string_agg(DISTINCT p.name, ' '), 400)
+           )) AS search_text,
+           public.mk_to_search_latin(COALESCE(g.sub_category, '')) AS sub_category_latin,
+           public.mk_to_search_latin(COALESCE(g.name, '')) AS group_name_latin,
+           public.mk_to_search_latin(
+               concat_ws(' ', m.canonical_name, m.display_name, ma.aliases_text)
+           ) AS manufacturer_latin,
+           array_agg(DISTINCT p.market) AS markets,
+           count(DISTINCT p.market)::int AS market_count,
+           min(p.price) AS min_price,
+           bool_or(p.regular_price IS NOT NULL) AS on_sale,
+           COALESCE(
+               array_agg(DISTINCT p.market) FILTER (WHERE p.regular_price IS NOT NULL),
+               '{}'::text[]
+           ) AS sale_markets,
+           max(
+               CASE
+                   WHEN p.regular_price IS NOT NULL AND p.price IS NOT NULL AND p.regular_price > p.price
+                   THEN GREATEST(1, LEAST(99, round((1.0 - p.price::numeric / p.regular_price) * 100)::int))
+               END
+           ) AS max_discount_pct,
+           max(
+               CASE
+                   WHEN p.regular_price IS NOT NULL AND p.price IS NOT NULL AND p.regular_price > p.price
+                   THEN (p.regular_price - p.price)
+               END
+           ) AS max_discount_amount,
+           json_agg(json_build_object(
+               'product_id', p.id,
+               'name', p.name,
+               'price', p.price,
+               'regular_price', p.regular_price,
+               'market', p.market,
+               'in_stock', p.in_stock,
+               'image', p.image,
+               'link', p.link,
+               'singular_price', p.singular_price
+           ) ORDER BY p.price) AS products
+    FROM public.groups g
+    JOIN public.products p ON p.group_id = g.id
+    LEFT JOIN public.manufacturers m ON m.id = g.manufacturer_id
+    LEFT JOIN mfr_aliases ma ON ma.manufacturer_id = g.manufacturer_id
+    WHERE p.in_stock = true
+    GROUP BY g.id, m.canonical_name, m.display_name, ma.aliases_text
+)
+SELECT base.*,
+       public.mk_to_search_latin(base.search_text) AS search_latin
+FROM base
 WITH DATA;
 
 -- Unique index enables REFRESH MATERIALIZED VIEW CONCURRENTLY and /search PK joins
 CREATE UNIQUE INDEX IF NOT EXISTS idx_grouped_products_group_id
     ON public.grouped_products USING btree (group_id);
+
+-- /search & /suggest hot paths: dual-script trigram + quantity indexes
+CREATE INDEX IF NOT EXISTS idx_grouped_products_search_latin_trgm
+    ON public.grouped_products USING gin (search_latin gin_trgm_ops);
+
+CREATE INDEX IF NOT EXISTS idx_grouped_products_search_text_trgm
+    ON public.grouped_products USING gin (search_text gin_trgm_ops);
+
+CREATE INDEX IF NOT EXISTS idx_grouped_products_qty
+    ON public.grouped_products USING btree (qty_kind, base_qty)
+    WHERE base_qty IS NOT NULL;
 
 -- /manufacturer hot path: pure ordered range scan, zero join, zero sort;
 -- INCLUDE keeps subcategory/market/sale-filtered scans index-only until LIMIT

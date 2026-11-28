@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   ArrowRight,
   ChevronDown,
@@ -10,7 +10,6 @@ import {
   Search,
   ShoppingBasket,
   Tag,
-  X,
 } from "lucide-react";
 import { fetchProducts, type GroupedProduct, type Product } from "@/lib/api";
 import { CATEGORIES, MARKET_INFO } from "@/lib/categories";
@@ -28,9 +27,7 @@ import { cn } from "@/lib/utils";
 import SubCategoryView from "@/components/SubCategoryView";
 import { CategoryCard } from "@/components/CategoryCard";
 import ProductCard from "@/components/ProductCard";
-
-const RECENT_SEARCH_KEY = "cenaplus_recent_searches";
-const MAX_RECENT_SEARCHES = 5;
+import SearchCombobox from "@/components/SearchCombobox";
 
 const QUICK_STAPLES = [
   "Млеко",
@@ -90,22 +87,6 @@ const HOME_JSON_LD = [
   buildCategoryItemListSchema(ALL_CATEGORY_KEYS),
   buildFaqSchema(HOME_FAQS),
 ];
-
-function recordRecentSearch(query: string) {
-  try {
-    const raw = JSON.parse(localStorage.getItem(RECENT_SEARCH_KEY) || "[]");
-    const existing = Array.isArray(raw)
-      ? raw.filter((v): v is string => typeof v === "string")
-      : [];
-    const next = [
-      query,
-      ...existing.filter((item) => item.toLowerCase() !== query.toLowerCase()),
-    ].slice(0, MAX_RECENT_SEARCHES);
-    localStorage.setItem(RECENT_SEARCH_KEY, JSON.stringify(next));
-  } catch {
-    /* storage unavailable */
-  }
-}
 
 function pickSpotlightGroup(groups: GroupedProduct[]): GroupedProduct | null {
   const nonEmpty = groups.filter((g) => g.products.length > 0);
@@ -385,7 +366,6 @@ const SavingsSpotlightCard = ({ group }: { group: GroupedProduct }) => {
 };
 
 const HomeView = () => {
-  const navigate = useNavigate();
   const [heroQuery, setHeroQuery] = useState("");
   const [activeDealCat, setActiveDealCat] = useState<string>(DEAL_CATEGORIES[0]);
   const [activeAisle, setActiveAisle] = useState<string>("all");
@@ -423,14 +403,6 @@ const HomeView = () => {
     return (aisle?.categories ?? []).filter((cat) => cat in CATEGORIES);
   }, [activeAisle]);
 
-  const handleHeroSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    const q = heroQuery.trim();
-    if (!q) return;
-    recordRecentSearch(q);
-    navigate(`/search?q=${encodeURIComponent(q)}`);
-  };
-
   const dealItems = dealsQuery.data?.data ?? [];
   const hideDealsSection =
     dealsQuery.isError ||
@@ -453,47 +425,16 @@ const HomeView = () => {
                 Пребарај производ, провери ги дневните попусти и најди ја најевтината понуда од јавните ценовници на едно место.
               </p>
 
-              <form
-                onSubmit={handleHeroSearch}
-                role="search"
-                aria-label="Пребарај производи во маркети"
-                className="mt-6 flex flex-col gap-2.5 sm:flex-row"
-              >
-                <label htmlFor="hero-search-input" className="sr-only">
-                  Пребарај производ или бренд
-                </label>
-                <div className="relative flex-1">
-                  <Search
-                    className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                    aria-hidden="true"
-                  />
-                  <input
-                    id="hero-search-input"
-                    type="text"
-                    value={heroQuery}
-                    onChange={(e) => setHeroQuery(e.target.value)}
-                    placeholder="На пр. млеко, кафе, масло, пелени…"
-                    autoComplete="off"
-                    className="h-12 w-full rounded-xl border border-input bg-background pl-10 pr-9 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
-                  />
-                  {heroQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setHeroQuery("")}
-                      aria-label="Исчисти поле за пребарување"
-                      className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <X className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-                <button
-                  type="submit"
-                  className="inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-6 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <span>Пребарај</span>
-                </button>
-              </form>
+              <SearchCombobox
+                value={heroQuery}
+                onValueChange={setHeroQuery}
+                variant="hero"
+                inputId="hero-search-input"
+                showSubmitButton
+                placeholder="На пр. бимилк млеко 1л, кафе, кашкавал…"
+                ariaLabel="Пребарај производи во маркети"
+                className="mt-6"
+              />
 
               <div className="mt-4 flex flex-wrap items-center gap-2">
                 <span className="text-xs font-medium text-muted-foreground">Брзи пребарувања:</span>

@@ -1,45 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ChevronDown, Clock, Search, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
+import { ChevronDown } from "lucide-react";
 import ThemeToggle from "@/components/ThemeToggle";
 import CartSidebar from "@/components/CartSidebar";
 import BrandLogo from "@/components/BrandLogo";
+import SearchCombobox from "@/components/SearchCombobox";
 import { AISLE_GROUPS, CATEGORY_META } from "@/lib/categoryMeta";
 import { cn } from "@/lib/utils";
 
-const RECENT_KEY = "cenaplus_recent_searches";
-const MAX_RECENT = 5;
-const POPULAR = ["Млеко", "Кафе", "Масло", "Јајца"];
-
-const readRecent = (): string[] => {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
-    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string").slice(0, MAX_RECENT) : [];
-  } catch {
-    return [];
-  }
-};
-
-const saveRecent = (q: string): string[] => {
-  const next = [q, ...readRecent().filter((r) => r.toLowerCase() !== q.toLowerCase())].slice(0, MAX_RECENT);
-  try {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(next));
-  } catch {
-    /* storage unavailable */
-  }
-  return next;
-};
-
 const Header = () => {
   const location = useLocation();
-  const navigate = useNavigate();
   const urlQuery = location.pathname === "/search" ? new URLSearchParams(location.search).get("q") ?? "" : "";
   const [searchValue, setSearchValue] = useState(urlQuery);
-  const [searchOpen, setSearchOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [recent, setRecent] = useState<string[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
-  const searchBoxRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -48,7 +22,6 @@ const Header = () => {
 
   useEffect(() => {
     setMenuOpen(false);
-    setSearchOpen(false);
   }, [location.pathname, location.search]);
 
   // "/" focuses search unless the user is already typing somewhere.
@@ -64,17 +37,15 @@ const Header = () => {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Outside click closes both popovers; Escape closes them too.
+  // Outside click / Escape closes the categories popover.
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
       const t = e.target as Node;
       if (menuRef.current && !menuRef.current.contains(t)) setMenuOpen(false);
-      if (searchBoxRef.current && !searchBoxRef.current.contains(t)) setSearchOpen(false);
     };
     const onEsc = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setMenuOpen(false);
-        setSearchOpen(false);
       }
     };
     document.addEventListener("mousedown", onDown);
@@ -84,31 +55,6 @@ const Header = () => {
       document.removeEventListener("keydown", onEsc);
     };
   }, []);
-
-  const runSearch = useCallback(
-    (raw: string) => {
-      const q = raw.trim();
-      if (!q) return;
-      setRecent(saveRecent(q));
-      setSearchValue(q);
-      setSearchOpen(false);
-      inputRef.current?.blur();
-      navigate(`/search?q=${encodeURIComponent(q)}`);
-    },
-    [navigate]
-  );
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    runSearch(searchValue);
-  };
-
-  const openSearch = () => {
-    setRecent(readRecent());
-    setSearchOpen(true);
-  };
-
-  const showDropdown = searchOpen && searchValue.trim() === "";
 
   return (
     <header className="sticky top-0 z-50 border-b border-border bg-card/90 backdrop-blur-md">
@@ -173,77 +119,15 @@ const Header = () => {
         </nav>
 
         <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-1 sm:gap-2">
-          <form onSubmit={handleSubmit} role="search" className="min-w-0 flex-1 sm:max-w-sm">
-            <div className="relative" ref={searchBoxRef}>
-              <Search
-                className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <input
-                ref={inputRef}
-                type="text"
-                value={searchValue}
-                onChange={(e) => setSearchValue(e.target.value)}
-                onFocus={openSearch}
-                placeholder="Пребарај производи…"
-                aria-label="Пребарај производи"
-                autoComplete="off"
-                className="h-9 w-full rounded-md border border-input bg-muted/60 pl-8 pr-8 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:bg-card focus:outline-none focus:ring-2 focus:ring-ring/30"
-              />
-              {searchValue && (
-                <button
-                  type="button"
-                  aria-label="Исчисти пребарување"
-                  onClick={() => {
-                    setSearchValue("");
-                    inputRef.current?.focus();
-                    openSearch();
-                  }}
-                  className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </button>
-              )}
-              {showDropdown && (
-                <div className="absolute left-0 right-0 top-full z-10 mt-2 min-w-[14rem] rounded-xl border border-border bg-popover p-2 shadow-lg">
-                  {recent.length > 0 && (
-                    <div className="mb-1">
-                      <p className="px-2 py-1 text-xs font-semibold text-muted-foreground">Неодамнешни пребарувања</p>
-                      <ul>
-                        {recent.map((r) => (
-                          <li key={r}>
-                            <button
-                              type="button"
-                              onClick={() => runSearch(r)}
-                              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent hover:text-accent-foreground"
-                            >
-                              <Clock className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                              {r}
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                  <p className="px-2 py-1 text-xs font-semibold text-muted-foreground">Популарно</p>
-                  <ul>
-                    {POPULAR.map((p) => (
-                      <li key={p}>
-                        <button
-                          type="button"
-                          onClick={() => runSearch(p)}
-                          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent hover:text-accent-foreground"
-                        >
-                          <Search className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                          {p}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
-          </form>
+          <SearchCombobox
+            value={searchValue}
+            onValueChange={setSearchValue}
+            variant="header"
+            inputRef={inputRef}
+            placeholder="Пребарај производи, брендови…"
+            ariaLabel="Пребарај производи"
+            className="sm:max-w-sm"
+          />
           <ThemeToggle />
           <CartSidebar />
         </div>

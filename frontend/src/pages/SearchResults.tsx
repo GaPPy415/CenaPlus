@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Search, X } from "lucide-react";
+import { ArrowLeft, Info, Search, X } from "lucide-react";
 
 import { PerPageControl, SortControl } from "@/components/CatalogControls";
 import CatalogShell from "@/components/CatalogShell";
 import { MarketFilterMobileButton, OnSaleFilterButton } from "@/components/MarketFilter";
+import SearchCombobox from "@/components/SearchCombobox";
 import { searchProducts, type SearchSortBy, type SortDir } from "@/lib/api";
 import {
   DEFAULT_SEARCH_SORT_DIR,
@@ -104,16 +105,6 @@ const SearchResults = () => {
     setParams(next);
   };
 
-  const handleSearchSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    submitQuery(draftQuery);
-  };
-
-  const handleClearInput = () => {
-    setDraftQuery("");
-    inputRef.current?.focus();
-  };
-
   const { data, isLoading, isError, isPlaceholderData, refetch } = useQuery({
     queryKey: [
       "search",
@@ -168,44 +159,17 @@ const SearchResults = () => {
             маркети.
           </p>
 
-          <form
-            onSubmit={handleSearchSubmit}
-            role="search"
-            aria-label="Пребарување производи"
-            className="mx-auto mt-6 flex max-w-xl flex-col gap-2.5 sm:flex-row"
-          >
-            <div className="relative flex-1">
-              <Search
-                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <input
-                ref={inputRef}
-                type="search"
-                value={draftQuery}
-                onChange={(e) => setDraftQuery(e.target.value)}
-                placeholder="Побарај производ, пр. млеко, кафе, масло..."
-                aria-label="Поим за пребарување"
-                className="h-11 w-full rounded-lg border border-input bg-background pl-10 pr-9 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              />
-              {draftQuery.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleClearInput}
-                  aria-label="Исчисти пребарување"
-                  className="absolute right-2 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </button>
-              )}
-            </div>
-            <button
-              type="submit"
-              className="inline-flex h-11 cursor-pointer items-center justify-center rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              Пребарај
-            </button>
-          </form>
+          <SearchCombobox
+            value={draftQuery}
+            onValueChange={setDraftQuery}
+            onSubmitQuery={submitQuery}
+            variant="hero"
+            inputRef={inputRef}
+            showSubmitButton
+            placeholder="Побарај производ, бренд или количина (пр. бимилк млеко 1л)…"
+            ariaLabel="Пребарување производи"
+            className="mx-auto mt-6 max-w-xl text-left"
+          />
 
           <div className="mt-7">
             <p className="text-xs font-semibold text-muted-foreground">Популарни пребарувања</p>
@@ -293,6 +257,11 @@ const SearchResults = () => {
                     ? "Се пребарува…"
                     : ""}
               </span>
+              {data?.quantity_requested && !data.quantity_fallback && (
+                <span className="inline-flex items-center rounded-full border border-best-border bg-best-soft px-2.5 py-0.5 text-xs font-semibold tabular-nums text-best-soft-foreground">
+                  Количина: {data.quantity_requested}
+                </span>
+              )}
               {activeFilterSummary.length > 0 && (
                 <>
                   {activeFilterSummary.map((label) => (
@@ -316,46 +285,33 @@ const SearchResults = () => {
             </div>
           </div>
 
-          <form
-            onSubmit={handleSearchSubmit}
-            role="search"
-            aria-label="Прецизирај пребарување"
-            className="flex w-full gap-2 lg:max-w-md"
-          >
-            <div className="relative flex-1">
-              <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <input
-                ref={inputRef}
-                type="search"
-                value={draftQuery}
-                onChange={(e) => setDraftQuery(e.target.value)}
-                placeholder="Прецизирај го пребарувањето…"
-                aria-label="Поим за пребарување"
-                className="h-10 w-full rounded-lg border border-input bg-background pl-9 pr-8 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              />
-              {draftQuery.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleClearInput}
-                  aria-label="Исчисти поле за пребарување"
-                  className="absolute right-1.5 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              )}
-            </div>
-            <button
-              type="submit"
-              className="inline-flex h-10 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              Пребарај
-            </button>
-          </form>
+          <SearchCombobox
+            value={draftQuery}
+            onValueChange={setDraftQuery}
+            onSubmitQuery={submitQuery}
+            variant="inline"
+            inputRef={inputRef}
+            showSubmitButton
+            placeholder="Прецизирај го пребарувањето…"
+            ariaLabel="Прецизирај пребарување"
+            className="w-full lg:max-w-md"
+          />
         </div>
       </header>
+
+      {data?.quantity_fallback && data.quantity_requested && (
+        <div
+          role="status"
+          className="mb-5 flex items-start gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-200"
+        >
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden="true" />
+          <p>
+            Не беа најдени релевантни производи во количина од{" "}
+            <strong className="font-semibold tabular-nums">{data.quantity_requested}</strong>.
+            Прикажани се слични производи во други пакувања.
+          </p>
+        </div>
+      )}
 
       {/* Controls toolbar */}
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
