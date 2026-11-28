@@ -110,12 +110,6 @@ const Header = () => {
               </div>
             )}
           </div>
-          <Link
-            to="/za-nas"
-            className="inline-flex h-9 items-center rounded-md px-3 text-sm font-semibold transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            За проектот
-          </Link>
         </nav>
 
         <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-1 sm:gap-2">

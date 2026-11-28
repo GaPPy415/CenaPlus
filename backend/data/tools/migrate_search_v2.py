@@ -23,7 +23,7 @@ LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
                 regexp_replace(
                     regexp_replace(
                         regexp_replace(
-                            replace(replace(replace(replace(replace(replace(replace(replace(
+                            replace(replace(replace(replace(replace(replace(replace(
                                 translate(
                                     replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(
                                         lower(input),
@@ -34,7 +34,7 @@ LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
                                     'abvgdezzijklmnoprstufhccsgkjaieescczggkvik'
                                 ),
                                 'x', 'ks'), 'sh', 's'), 'ch', 'c'), 'zh', 'z'),
-                                'gj', 'g'), 'dj', 'g'), 'kj', 'k'), 'dž', 'dz'),
+                                'gj', 'g'), 'dj', 'g'), 'kj', 'k'),
                             '(\d)\s*[.,]\s*(\d)', '\1' || chr(1) || '\2', 'g'
                         ),
                         '[^a-z0-9%' || chr(1) || ']', ' ', 'g'

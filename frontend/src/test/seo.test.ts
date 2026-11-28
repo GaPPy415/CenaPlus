@@ -74,12 +74,12 @@ describe("useSeo", () => {
 
   it("sets tags and removes JSON-LD on unmount", () => {
     const { unmount } = renderHook(() =>
-      useSeo({ title: "T", description: "D", canonicalPath: "/za-nas", jsonLd: buildWebsiteSchema() }),
+      useSeo({ title: "T", description: "D", canonicalPath: "/product?g_id=g1", jsonLd: buildWebsiteSchema() }),
     );
     expect(document.title).toBe("T");
     expect(document.head.querySelector('meta[name="description"]')?.getAttribute("content")).toBe("D");
     expect(document.head.querySelector('link[rel="canonical"]')?.getAttribute("href")).toBe(
-      "https://cenaplus.net/za-nas",
+      "https://cenaplus.net/product?g_id=g1",
     );
     expect(document.head.querySelector('meta[property="og:locale"]')?.getAttribute("content")).toBe("mk_MK");
     expect(document.head.querySelector('meta[name="twitter:card"]')?.getAttribute("content")).toBe(
@@ -111,7 +111,7 @@ describe("static SEO files", () => {
     expect(subs).toHaveLength(120);
     expect(xml.match(/<loc>[^<]*\?category=[^&<]*<\/loc>/g)).toHaveLength(21);
     expect(xml.match(/&amp;sub=/g)).toHaveLength(120);
-    expect(xml).toContain("https://cenaplus.net/za-nas");
+    expect(xml).not.toContain("/za-nas");
   });
 
   it("robots.txt mentions AI bots, applies disallow rules to them, and lists the sitemap", () => {

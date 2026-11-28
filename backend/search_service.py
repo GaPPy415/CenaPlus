@@ -341,7 +341,7 @@ def run_product_search(
     tokens = tokenize_search_query(text_part)
     offset = per_page * (page - 1)
 
-    if not tokens and qty is None:
+    if (not tokens and qty is None) or (qty is None and all(len(t["lat"]) < 2 for t in tokens)):
         return {
             "total": 0,
             "page": page,
@@ -579,9 +579,15 @@ def run_suggestions(cur, *, query: str, limit: int = 6) -> dict:
 
     categories = _match_category_suggestions(tokens, limit=3)
     manufacturers = _fetch_manufacturer_suggestions(cur, tokens, limit=4)
-    rows = _query_suggest_products(cur, tokens=tokens, qty=qty, limit=limit, fuzzy=False)
-    if not rows and any(len(t["lat"]) >= 4 for t in tokens):
-        rows = _query_suggest_products(cur, tokens=tokens, qty=qty, limit=limit, fuzzy=True)
+
+    # Skip the 107k-row product regex scan on 1-2 char inputs (GIN trigrams need >=3 chars).
+    has_indexed_term = qty is not None or any(len(t["lat"]) >= 3 for t in tokens)
+    if has_indexed_term:
+        rows = _query_suggest_products(cur, tokens=tokens, qty=qty, limit=limit, fuzzy=False)
+        if not rows and any(len(t["lat"]) >= 4 for t in tokens):
+            rows = _query_suggest_products(cur, tokens=tokens, qty=qty, limit=limit, fuzzy=True)
+    else:
+        rows = []
 
     products = [
         {

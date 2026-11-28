@@ -52,11 +52,6 @@ const Footer = () => (
             </Link>
           </li>
           <li>
-            <Link to="/za-nas" className={linkClass}>
-              За CenaPlus и маркети
-            </Link>
-          </li>
-          <li>
             <a href={REPO_URL} target="_blank" rel="noopener noreferrer" className={`${linkClass} inline-flex items-center gap-2`}>
               <Github className="h-4 w-4" aria-hidden="true" />
               GitHub

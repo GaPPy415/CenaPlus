@@ -1,16 +1,11 @@
 """Shared text normalization helpers used by the API and data pipeline."""
 
+import math
 import re
 
 from cyrtranslit import to_cyrillic, to_latin
 
 _DECIMAL_RE = re.compile(r"(\d)\s*[.,]\s*(\d)")
-
-# quantity/pack tokens, stripped from legacy product-name extraction queries
-_QUANTITY_TOKEN_RE = re.compile(
-    r"\b\d+(?:[.,]\d+)?\s*(?:кг|kg|kgs|гр|г|g|grs|мл|ml|mls|л|l|lt|ком|пар|парчиња|pcs)\b\.?",
-    re.IGNORECASE,
-)
 
 # Search quantity parser: captures numeric value + unit (Cyrillic or Latin,
 # optional space, optional trailing dot). Percentages (e.g. 3.2%) are excluded.
@@ -88,14 +83,6 @@ _EXTRA_CYR_TO_LATIN: tuple[tuple[str, str], ...] = (
     ("э", "e"),
     ("ё", "e"),
 )
-
-
-def strip_quantity_tokens(text: str | None) -> str | None:
-    if not text:
-        return None
-    cleaned = _QUANTITY_TOKEN_RE.sub(" ", text)
-    cleaned = re.sub(r"\s+", " ", cleaned).strip()
-    return cleaned or None
 
 
 def normalize_string(value: str | None) -> str | None:
@@ -176,7 +163,7 @@ def extract_search_quantity(raw_query: str) -> tuple[str, dict | None]:
         num = float(raw_num)
     except ValueError:
         return raw_query.strip(), None
-    if num <= 0:
+    if not math.isfinite(num) or num <= 0 or num > 1_000_000:
         return raw_query.strip(), None
 
     qty_kind, mult, canon_unit, mk_unit = spec
@@ -227,13 +214,15 @@ def tokenize_search_query(text: str, *, max_tokens: int = 8) -> list[dict]:
         seen.add(lat)
         has_cyr = bool(_CYRILLIC_RE.search(raw))
         cyr = normalize_string(raw) or ""
-        # English-spelled brands typed in Latin (e.g. "coca cola", "nescafe",
-        # "jacobs") map `c` to Cyrillic `к` (`koka`, `neskafe`, `jakobs`), while
-        # Macedonian `c` (`cokolado`, `cips`) stays `c`. Offer `c->k` as an OR
-        # alternative only when the user typed Latin `c` (not `ch`).
+        # Bridge English-spelled international brands in both directions:
+        # Latin "coca"/"nescafe" -> "koka"/"neskafe", Cyrillic "кока"/"нескафе" -> "coca"/"nescafe".
         lat_alt = ""
         if not has_cyr and "c" in lat and "ch" not in raw.lower():
             cand = lat.replace("c", "k")
+            if cand != lat:
+                lat_alt = cand
+        elif has_cyr and "k" in lat and len(lat) >= 3:
+            cand = lat.replace("k", "c")
             if cand != lat:
                 lat_alt = cand
         tokens.append(

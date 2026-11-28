@@ -107,7 +107,7 @@ def get_categories():
 
 @app.get("/search")
 def search_products(
-    q: str = Query(..., min_length=1),
+    q: str = Query(..., min_length=1, max_length=200),
     page: int = Query(1, ge=1),
     per_page: PerPage = Query(PerPage.twenty_four),
     market: list[str] = Query(None),
@@ -136,7 +136,7 @@ def search_products(
 
 @app.get("/suggest")
 def suggest_search(
-    q: str = Query(..., min_length=1),
+    q: str = Query(..., min_length=2, max_length=200),
     limit: int = Query(6, ge=1, le=10),
 ):
     limit_val = max(1, min(10, int(unwrap_param(limit))))

@@ -11,7 +11,6 @@ const SearchResults = lazy(() => import("./pages/SearchResults"));
 const ProductDetail = lazy(() => import("./pages/ProductDetail"));
 const ManufacturerView = lazy(() => import("./pages/ManufacturerView"));
 const NotFound = lazy(() => import("./pages/NotFound"));
-const AboutPage = lazy(() => import("./pages/AboutPage"));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -61,7 +60,6 @@ const App = () => (
                   <Route path="/search" element={<SearchResults />} />
                   <Route path="/product" element={<ProductDetail />} />
                   <Route path="/manufacturer" element={<ManufacturerView />} />
-                  <Route path="/za-nas" element={<AboutPage />} />
                   <Route path="*" element={<NotFound />} />
                 </Routes>
               </Suspense>

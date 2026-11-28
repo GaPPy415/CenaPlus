@@ -17,7 +17,6 @@ const catUrl = (main, sub) =>
 
 const urls = [
   { loc: `${SITE}/`, priority: "1.0" },
-  { loc: `${SITE}/za-nas`, priority: "0.5" },
 ];
 for (const [main, subs] of Object.entries(categories)) {
   urls.push({ loc: catUrl(main), priority: "0.8" });
@@ -65,9 +64,7 @@ const llms =
   `- [Почетна](${SITE}/): преглед на категории и производи\n` +
   `- [Пребарување](${SITE}/search?q=млеко): пребарување по производ или производител (/search?q=...)\n` +
   `- Производ (/product?g_id=...): сите понуди и цени за еден производ по маркет\n` +
-  `- Производител (/manufacturer?manufacturer_name=...): сите производи на еден производител\n\n` +
-  `## За нас\n\n` +
-  `- [За CenaPlus](${SITE}/za-nas): што е CenaPlus, како работи и често поставувани прашања\n` +
+  `- Производител (/manufacturer?manufacturer_name=...): сите производи на еден производител\n` +
   `- [Изворен код](https://github.com/GaPPy415/CenaPlus): отворен код на GitHub\n`;
 
 const files = { "sitemap.xml": sitemap, "llms.txt": llms };

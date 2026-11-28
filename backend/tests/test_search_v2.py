@@ -61,13 +61,21 @@ class SearchTextUtilsTests(unittest.TestCase):
         self.assertEqual(rem, "млеко 3.2%")
         self.assertIsNone(qty)
 
-    def test_tokenize_search_query_generates_english_c_alt_only_for_latin(self):
+        # Zero and absurd/infinite quantities are rejected cleanly without crashing.
+        self.assertEqual(extract_search_quantity("млеко 0л"), ("млеко 0л", None))
+        huge = "млеко " + "9" * 400 + "л"
+        self.assertEqual(extract_search_quantity(huge), (huge, None))
+
+    def test_tokenize_search_query_generates_bidirectional_c_k_alternates(self):
         toks = tokenize_search_query("coca cola")
         self.assertEqual([(t["lat"], t["lat_alt"]) for t in toks], [("coca", "koka"), ("cola", "kola")])
 
+        cyr_k = tokenize_search_query("кока кола")
+        self.assertEqual([(t["lat"], t["lat_alt"]) for t in cyr_k], [("koka", "coca"), ("kola", "cola")])
+
         cyr_toks = tokenize_search_query("чоколадо")
         self.assertEqual(cyr_toks[0]["lat"], "cokolado")
-        self.assertEqual(cyr_toks[0]["lat_alt"], "")
+        self.assertEqual(cyr_toks[0]["lat_alt"], "cocolado")
 
         ch_toks = tokenize_search_query("chokolado")
         self.assertEqual(ch_toks[0]["lat"], "cokolado")
@@ -160,6 +168,36 @@ class LiveSearchApiTests(unittest.TestCase):
         mfr_names = [m["name"] for m in s_bim["manufacturers"]]
         self.assertIn("бимилк", mfr_names)
         self.assertGreater(len(s_bim["products"]), 0)
+
+        # 2-char suggest skips the 107k product scan while still returning brand/category matches.
+        s_short = self.suggest_search("мл")
+        self.assertEqual(s_short["products"], [])
+        self.assertGreater(len(s_short["categories"]), 0)
+
+    def test_typo_fallback_pure_quantity_short_guard_and_coca_cola_parity(self):
+        # Fuzzy typo fallback recovers misspellings.
+        typo = self.search_products("бимилкк", page=1, per_page=12)
+        self.assertGreater(typo["total"], 0)
+
+        # Pure quantity query returns matching sizes without fallback.
+        pure_qty = self.search_products("1л", page=1, per_page=12)
+        self.assertGreater(pure_qty["total"], 50)
+        self.assertEqual(pure_qty["quantity_requested"], "1л")
+        self.assertFalse(pure_qty["quantity_fallback"])
+
+        # 1-char text query short-circuits cleanly without full-table regex scan.
+        one_char = self.search_products("м", page=1, per_page=12)
+        self.assertEqual(one_char["total"], 0)
+
+        # Huge quantity does not crash with OverflowError.
+        huge = self.search_products("млеко " + "9" * 400 + "л", page=1, per_page=12)
+        self.assertIsNone(huge["quantity_requested"])
+
+        # Cyrillic "кока кола" matches Latin-titled Coca-Cola products too.
+        cyr = self.search_products("кока кола", page=1, per_page=12)
+        lat = self.search_products("coca cola", page=1, per_page=12)
+        self.assertGreater(cyr["total"], 0)
+        self.assertEqual(cyr["total"], lat["total"])
 
 
 if __name__ == "__main__":

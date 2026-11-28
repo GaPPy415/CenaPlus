@@ -47,8 +47,4 @@
 - [Пребарување](https://cenaplus.net/search?q=млеко): пребарување по производ или производител (/search?q=...)
 - Производ (/product?g_id=...): сите понуди и цени за еден производ по маркет
 - Производител (/manufacturer?manufacturer_name=...): сите производи на еден производител
-
-## За нас
-
-- [За CenaPlus](https://cenaplus.net/za-nas): што е CenaPlus, како работи и често поставувани прашања
 - [Изворен код](https://github.com/GaPPy415/CenaPlus): отворен код на GitHub
