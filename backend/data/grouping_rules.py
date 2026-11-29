@@ -141,12 +141,21 @@ def variants_compatible(a: dict[str, str], b: dict[str, str]) -> bool:
 # guarded fuzzy name merging
 # --------------------------------------------------------------------------
 # tokens that may differ without changing the product
-SOFT_TOKENS = {"со", "и", "за", "од", "на", "во", "по", "до"}
+SOFT_TOKENS = {"со", "и", "за", "од", "на", "во", "по", "до", "мм"}
 # known spelling equivalences between shops (add as they are found)
 TOKEN_SYNONYMS = {
     frozenset(("милк", "млеко")),
     frozenset(("концетрат", "концентрат")),
+    frozenset(("еурокрем", "крем")),
 }
+# Canonical key used only for candidate-pair indexing (so single-token synonyms
+# like "еурокрем" and "крем" land in the same bucket before alignment runs).
+SYNONYM_INDEX_CANON: dict[str, str] = {
+    "милк": "млеко",
+    "концетрат": "концентрат",
+    "еурокрем": "крем",
+}
+BARE_BRAND_SENTINEL = "__bare__"
 
 
 def _is_negation_pair(a: str, b: str) -> bool:
@@ -247,14 +256,14 @@ CORE_GROCERY_CATEGORIES = {
     "Овошје и зеленчук",
     "Риба и морска храна",
     "Тутун и никотин",
+    "Бебиња и деца",
+    "Миленици",
 }
 
 NON_FOOD_CATEGORIES = {
     "Дом и домаќинство",
     "Облека",
     "Разно",
-    "Бебиња и деца",
-    "Миленици",
 }
 
 # Physical variant keys allowed to split cross-market groups (S2.3c allowlist).
@@ -276,10 +285,10 @@ PHYSICAL_VARIANT_KEYS = {
 
 # Pure category/type boilerplate (never ingredients like кашкавал, сирење, путер, млеко, бисквит, житарици)
 GENERIC_HEAD_NOUNS = {
-    "чоколадо", "чоколада", "чок", "јогурт", "сок", "нектар", "пијалок", "вода",
-    "кафе", "чај", "пиво", "вино", "кекс", "наполитанки", "вафли",
+    "чоколадо", "чоколада", "чок", "јогурт", "сок", "нектар", "пијалок", "пијалак", "вода",
+    "кафе", "чај", "пиво", "вино", "аперитив", "ликер", "кекс", "наполитанки", "вафли",
     "мусли", "гранола", "каша", "чипс", "крекер", "крекери", "грицки",
-    "паста", "шампон", "сапун", "крема", "крем", "лосион", "дезодоранс", "део",
+    "паста", "шампон", "сапун", "крема", "крем", "еурокрем", "намаз", "лосион", "дезодоранс", "део",
     "детергент", "детер", "омекнувач", "средство", "освежувач", "чистач",
     "туна", "паштета", "салата", "сос", "кечап", "мајонез", "зачин", "супа",
     "тестенини", "макарони", "шпагети", "леб", "пециво",
@@ -293,12 +302,12 @@ PROTECTED_MODIFIERS = {
     "протеин", "протеински", "протеинска", "протеинско",
     "без", "лактоза", "глутен", "шеќер", "шекер", "посна", "посен", "посно",
     "цел", "цели", "цело", "цела", "мелен", "мелена", "мелено", "сецкан", "сецкано",
-    "кранчи", "crunchy",
+    "кранчи", "crunchy", "црунцхи",
     "бел", "бела", "бело", "темен", "темна", "темно", "црн", "црна", "црно",
     "црвен", "црвена", "црвено", "зелен", "зелена", "зелено", "жолт", "жолта", "жолто",
     "син", "сина", "сино", "розев", "розева", "розево", "портокал",
-    "лајт", "light", "зиро", "зеро", "zero", "free", "фри",
-    "макс", "max", "мини", "mini", "микро", "xl", "xxl", "xxxl", "xs", "xxs",
+    "лајт", "light", "лигхт", "зиро", "зеро", "zero", "free", "фри", "фрее",
+    "макс", "max", "мини", "mini", "микро", "xl", "xxl", "xxxl", "xs", "xxs", "хл", "ххл", "хххл", "хс",
     "аа", "ааа", "aa", "aaa", "lr6", "lr03",
     "сензитив", "сенситив", "нормал", "нормална", "сува", "масна", "интензив", "екстра", "ултра",
     "дневна", "ноќна", "ноќен", "дневен",
@@ -309,7 +318,10 @@ PROTECTED_MODIFIERS = {
     "декаф", "безкофеинско", "турско", "еспресо", "филтер",
     "интегрален", "интегрална", "интегрално", "обичен", "обична", "обично",
     "класик", "класичен", "оригинал", "оригинален",
-    "дуо", "трио", "мулти", "рефил", "дополнување",
+    "голд", "gold", "премиум", "premium", "делукс", "deluxe",
+    "резерва", "reserve", "барик", "barrique", "веритас", "селекшн", "селекшан", "селекција",
+    "дуо", "трио", "мулти", "комбо", "рефил", "дополнување",
+    "новогодишна", "новогодишен", "новогодишно",
 }
 
 APPLICATOR_FORMS = {
@@ -352,6 +364,20 @@ _SP_PATTERN_B = re.compile(
 )
 _GLUED_CODE_RE = re.compile(r"([А-Яа-яЃѓЅѕЈјЉљЊњЌќЏџA-Za-z]{4,})(\d{5,8})\b")
 _ZUR_BACKTICK_RE = re.compile(r"(?<=[А-Яа-яЃѓЅѕЈјЉљЊњЌќЏџ])`(?=[А-Яа-яЃѓЅѕЈјЉљЊњЌќЏџ])")
+_ZUR_EDGE_BACKTICK_RE = re.compile(
+    r"(?:^|[\s.,/])`([А-Яа-яЃѓЅѕЈјЉљЊњЌќЏџ]{2,})|([А-Яа-яЃѓЅѕЈјЉљЊњЌќЏџ]{2,})`(?:$|[\s.,/])"
+)
+_PCT_GLUED_RE = re.compile(r"^(\d+(?:\.\d+)?%)([^\s\d%]+)$")
+_PCT_ONLY_RE = re.compile(r"^(\d+(?:\.\d+)?)%$")
+_BARE_QTY_TOKEN_RE = re.compile(
+    r"^\d+(?:[.,]\d+)?(?:g|kg|ml|l|pcs|гр|г|кг|мл|л)$",
+    re.IGNORECASE,
+)
+_BARE_MULTIPACK_TOKEN_RE = re.compile(
+    r"^\d+(?:[.,]\d+)?[xх×]\d+(?:[.,]\d+)?(?:g|kg|ml|l|pcs|гр|г|кг|мл|л)?$",
+    re.IGNORECASE,
+)
+_ELIDA_TRAILING_CODE_RE = re.compile(r"\s{2,}(\d+)#?\s*$")
 _ERP_ONLY_CODE_RE = re.compile(r"^\|?\d{4,10}$")
 
 _RAW_BATTERY_RE = re.compile(
@@ -364,6 +390,12 @@ _RAW_SPF_RE = re.compile(
 )
 _RAW_FAT_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*%")
 _RAW_AGE_PLUS_RE = re.compile(r"(?<![0-9])(\d{2})\+")
+_RAW_LEN_M_RE = re.compile(r"(?<![0-9xх×*])(\d+(?:[.,]\d+)?)\s*(?:м|m)(?![а-яa-z0-9лl])", re.IGNORECASE)
+_RAW_Q10_RE = re.compile(r"(?<![а-яa-z0-9])(?:q10|к10|ку10)(?![а-яa-z0-9])", re.IGNORECASE)
+_RAW_EGG_SIZE_RE = re.compile(r"(?:^|[\s\-–—/])(s|m|l|xl|с|м|л|хл)(?:$|[\s\-–—/])", re.IGNORECASE)
+_RAW_MULTIPACK_FRAC_RE = re.compile(r"(?<!\d)(1\s*/\s*[2-9])(?!\d)")
+_RAW_XXL_RE = re.compile(r"(?<![а-яa-z0-9])(xxl|xxxl|ххл|хххл)(?![а-яa-z0-9])", re.IGNORECASE)
+_EGG_SIZE_MAP = {"s": "s", "с": "s", "m": "m", "м": "m", "l": "l", "л": "l", "xl": "xl", "хл": "xl"}
 
 _CYR_VOWELS = set("аеиоуaeiouy")
 _PHONETIC_FOLD = str.maketrans({
@@ -398,6 +430,32 @@ def extract_raw_safety_sig(raw_name: str | None) -> dict[str, str]:
     if ages:
         sig["age_plus"] = "|".join(ages)
 
+    # Meter lengths (e.g. Fino foil 10m vs 20m vs 30m, baking paper 8m)
+    # Only capture roll lengths >= 2m (skip 0.5m/1m misc) when no volume/mass unit follows
+    lens = sorted({
+        f"{float(m.group(1).replace(',', '.')):g}"
+        for m in _RAW_LEN_M_RE.finditer(s)
+        if 2.0 <= float(m.group(1).replace(",", ".")) <= 500.0
+    })
+    if lens and any(w in s for w in ("фолиј", "хартиј", "ролна", "кеси", "лента", "метар")):
+        sig["len_m"] = "|".join(lens)
+
+    if _RAW_Q10_RE.search(s):
+        sig["q10"] = "1"
+
+    if "јајца" in s or "jajca" in s:
+        egg_sizes = sorted({_EGG_SIZE_MAP[m.group(1).lower()] for m in _RAW_EGG_SIZE_RE.finditer(s)})
+        if egg_sizes:
+            sig["egg_size"] = "|".join(egg_sizes)
+
+    # Multi-pack suffixes like "72/1 1/2" vs "72/1 1/3" (wet wipes multi-packs)
+    mpacks = sorted({re.sub(r"\s+", "", m.group(1)) for m in _RAW_MULTIPACK_FRAC_RE.finditer(s)})
+    if mpacks and re.search(r"\b\d{2,3}\s*/\s*1\b", s):
+        sig["mpack"] = "|".join(mpacks)
+
+    if _RAW_XXL_RE.search(s):
+        sig["xxl"] = "1"
+
     norm_toks = set((normalize_string(raw_name) or "").split())
     apps = sorted({APPLICATOR_FORMS[t] for t in norm_toks if t in APPLICATOR_FORMS})
     if len(apps) == 1:
@@ -407,7 +465,7 @@ def extract_raw_safety_sig(raw_name: str | None) -> dict[str, str]:
 
 
 def safety_sigs_compatible(a: dict[str, str], b: dict[str, str]) -> bool:
-    for strict_k in ("battery", "spf", "age_plus"):
+    for strict_k in ("battery", "spf", "age_plus", "len_m", "q10", "egg_size", "mpack", "xxl"):
         if (strict_k in a or strict_k in b) and a.get(strict_k) != b.get(strict_k):
             return False
     for both_k in ("pct", "app"):
@@ -482,10 +540,28 @@ def clean_variant_allowlist(variant: dict | None, raw_sig: dict[str, str]) -> di
     code_val = (variant or {}).get("code")
     if code_val and not _ERP_ONLY_CODE_RE.match(str(code_val).strip()):
         out["code"] = code_val
-    for k in ("battery", "spf", "age_plus", "pct"):
+    for k in ("battery", "spf", "age_plus", "pct", "len_m", "q10", "egg_size", "mpack", "xxl"):
         if k in raw_sig:
             out[f"_raw_{k}"] = raw_sig[k]
     return out
+
+
+def _pct_value(token: str) -> str | None:
+    m = _PCT_ONLY_RE.match(token)
+    if not m:
+        return None
+    return str(float(m.group(1)))
+
+
+def collect_block_pcts(clusters: list[dict]) -> set[str]:
+    """Return all distinct normalized % values present across a block's clusters."""
+    pcts: set[str] = set()
+    for c in clusters:
+        for tok in c.get("content_tokens") or ():
+            pv = _pct_value(tok)
+            if pv is not None:
+                pcts.add(pv)
+    return pcts
 
 
 def clean_name_tokens(
@@ -494,8 +570,14 @@ def clean_name_tokens(
     manufacturer_id: int | None,
     alias_map: dict[int, dict[str, str]] | None = None,
     mfr_own_tokens: dict[int, set[str]] | None = None,
+    *,
+    is_null_product_name: bool = False,
+    has_qty: bool = False,
+    variant: dict[str, str] | None = None,
+    market: str | None = None,
 ) -> list[str]:
-    """Repair Zur backtick=ж leaks, recover glued-code words, apply token aliases, strip leaked brand tokens."""
+    """Repair Zur backtick=ж leaks, split glued %word, recover glued-code words,
+    apply token aliases, strip leaked brand tokens, and normalize bare-brand rows."""
     key = product_name_key or ""
     raw = raw_name or ""
 
@@ -514,10 +596,33 @@ def clean_name_tokens(
                     key = " ".join(toks)
 
     toks = key.split()
+
+    if "`" in raw:
+        for m in _ZUR_EDGE_BACKTICK_RE.finditer(raw):
+            if m.group(1):
+                bad = normalize_string(m.group(1)) or ""
+                good = normalize_string("ж" + m.group(1)) or ""
+            else:
+                bad = normalize_string(m.group(2)) or ""
+                good = normalize_string(m.group(2) + "ж") or ""
+            if bad and good and bad in toks:
+                toks = [good if t == bad else t for t in toks]
+
     for m in _GLUED_CODE_RE.finditer(raw):
         word = normalize_string(m.group(1)) or ""
         if len(word) >= 4 and word not in toks:
             toks.append(word)
+
+    # Split glued "%word" tokens like "13%лешник" -> ["13%", "лешник"]
+    expanded: list[str] = []
+    for t in toks:
+        pm = _PCT_GLUED_RE.match(t)
+        if pm:
+            expanded.append(pm.group(1))
+            expanded.append(pm.group(2))
+        else:
+            expanded.append(t)
+    toks = expanded
 
     if alias_map and manufacturer_id is not None:
         mfr_aliases = alias_map.get(manufacturer_id)
@@ -530,6 +635,40 @@ def clean_name_tokens(
             filtered = [t for t in toks if t not in own]
             if filtered:
                 toks = filtered
+
+    # Deduplicate repeated tokens (e.g. KAM "short - long" duplicated words)
+    toks = list(dict.fromkeys(toks))
+
+    # Bare-brand fallback cleanup: when extraction produced product_name=None on a
+    # branded+sized item (e.g. "НУТЕЛА 400 Г", "КОКА КОЛА ПЕТ 1.75L"), compute_keys()
+    # fell back to the raw name which leaves "400g" / "1.75l" / "пет" in tokens and
+    # causes false numeric vetoes against named counterparts.
+    if is_null_product_name and manufacturer_id is not None and has_qty:
+        own = (mfr_own_tokens or {}).get(manufacturer_id, set())
+        pkg_val = (variant or {}).get("packaging", "")
+        pack_cnt = (variant or {}).get("pack_count", "").lstrip("|")
+        elida_code = None
+        if market == "elida":
+            em = _ELIDA_TRAILING_CODE_RE.search(raw)
+            if em:
+                elida_code = em.group(1)
+
+        cleaned: list[str] = []
+        for t in toks:
+            if t in own:
+                continue
+            if _BARE_QTY_TOKEN_RE.match(t) or _BARE_MULTIPACK_TOKEN_RE.match(t):
+                continue
+            if pack_cnt and t == pack_cnt:
+                continue
+            if elida_code and t == elida_code:
+                continue
+            if pkg_val and len(t) >= 3 and t in pkg_val:
+                continue
+            cleaned.append(t)
+        if not cleaned:
+            return [BARE_BRAND_SENTINEL]
+        toks = cleaned
 
     return toks
 
@@ -640,6 +779,8 @@ def build_cluster_summary(idx: int, rows: list[dict]) -> dict:
     main_cat = Counter(r.get("main_category") for r in rows).most_common(1)[0][0]
     sub_cat = Counter(r.get("sub_category") for r in rows).most_common(1)[0][0]
     embed_text = (rows[0].get("product_name") or rows[0].get("product_name_key") or rows[0].get("name") or "").strip()
+    is_bare = all(r.get("_bare_brand") for r in rows) or rep_key == BARE_BRAND_SENTINEL
+    content_tokens = [] if is_bare else [t for t in rep_key.split() if t != BARE_BRAND_SENTINEL]
     return {
         "idx": idx,
         "rows": list(rows),
@@ -651,7 +792,8 @@ def build_cluster_summary(idx: int, rows: list[dict]) -> dict:
         "main_category": main_cat,
         "sub_category": sub_cat,
         "rep_key": rep_key,
-        "content_tokens": rep_key.split(),
+        "content_tokens": content_tokens,
+        "is_bare_brand": is_bare,
         "embed_text": embed_text,
         "has_kratok_rok": any("краток рок" in (r.get("name") or "").lower() for r in rows),
     }
@@ -691,6 +833,7 @@ def hard_veto_check(
     cb: dict,
     block_protected: set[str],
     max_price_ratio: float = 2.0,
+    block_pcts: set[str] | None = None,
 ) -> tuple[bool, float, list[tuple[str, str]], list[str], list[str], str]:
     """Shared hard-veto guard for Layers 2-4 and Layer 5.
 
@@ -713,15 +856,61 @@ def hard_veto_check(
         if price_ratio > max_price_ratio:
             return False, price_ratio, [], [], [], "price_ratio"
 
-    ta = [t for t in ca["content_tokens"] if t not in SOFT_TOKENS]
-    tb = [t for t in cb["content_tokens"] if t not in SOFT_TOKENS]
-    if not ta or not tb:
+    ta_raw = [t for t in ca["content_tokens"] if t not in SOFT_TOKENS and t != BARE_BRAND_SENTINEL]
+    tb_raw = [t for t in cb["content_tokens"] if t not in SOFT_TOKENS and t != BARE_BRAND_SENTINEL]
+
+    # Non-% numeric tokens (e.g. "формула 1" vs "2", "4-8" vs "0-4") are always strict.
+    # Percentage tokens stay strict when both sides state a %, when 0% appears, in
+    # dairy (fat % is always a variant), when >1 distinct % exists in the block, or
+    # when a % is a same-market differentiator; sole non-zero non-dairy label %
+    # (e.g. Nutella "13% лешник", Gorsko "3.5%", Tikves "40%") is treated as optional.
+    pct_a = [t for t in ta_raw if _pct_value(t) is not None]
+    pct_b = [t for t in tb_raw if _pct_value(t) is not None]
+    non_pct_nums_a = sorted(t for t in ta_raw if _has_digit(t) and _pct_value(t) is None)
+    non_pct_nums_b = sorted(t for t in tb_raw if _has_digit(t) and _pct_value(t) is None)
+    if non_pct_nums_a != non_pct_nums_b:
+        return False, price_ratio, [], [], [], "numeric"
+
+    pct_vals_a = sorted({_pct_value(t) for t in pct_a})
+    pct_vals_b = sorted({_pct_value(t) for t in pct_b})
+    ignore_pct = False
+    if pct_vals_a != pct_vals_b:
+        if pct_vals_a and pct_vals_b:
+            return False, price_ratio, [], [], [], "numeric_pct"
+        one_vals = pct_vals_a or pct_vals_b
+        one_toks = pct_a or pct_b
+        is_dairy = (
+            ca["main_category"] == "Млечни производи"
+            or cb["main_category"] == "Млечни производи"
+        )
+        if (
+            is_dairy
+            or "0.0" in one_vals
+            or block_pcts is None
+            or len(block_pcts) > 1
+            or any(t in block_protected for t in one_toks)
+        ):
+            return False, price_ratio, [], [], [], "numeric_pct"
+        ignore_pct = True
+
+    ta = [t for t in ta_raw if not (ignore_pct and _pct_value(t) is not None)]
+    tb = [t for t in tb_raw if not (ignore_pct and _pct_value(t) is not None)]
+
+    if not ta and not tb:
         return False, price_ratio, [], [], [], "empty"
 
-    nums_a = sorted(t for t in ta if _has_digit(t))
-    nums_b = sorted(t for t in tb if _has_digit(t))
-    if nums_a != nums_b:
-        return False, price_ratio, [], [], [], "numeric"
+    # Bare-brand cluster vs named cluster: veto if the named side carries any
+    # protected modifier, same-market differentiator, or form word.
+    if not ta or not tb:
+        other = ta or tb
+        for tok in other:
+            if tok in PROTECTED_MODIFIERS:
+                return False, price_ratio, [], ta, tb, f"protected_mod:{tok}"
+            if tok in block_protected:
+                return False, price_ratio, [], ta, tb, f"same_mkt_diff:{tok}"
+            if tok in ALL_FORM_WORDS:
+                return False, price_ratio, [], ta, tb, "form_word"
+        return True, price_ratio, [], ta, tb, ""
 
     forms_a = {t for t in ta if t in ALL_FORM_WORDS}
     forms_b = {t for t in tb if t in ALL_FORM_WORDS}
@@ -766,10 +955,11 @@ def score_cluster_pair(
     idf_map: dict[str, float],
     block_protected: set[str],
     max_price_ratio: float = 2.2,
+    block_pcts: set[str] | None = None,
 ) -> tuple[float, float, int, str]:
     """Compute (idf_sim, price_ratio, aligned_count, veto_reason) for Layers 2-4."""
     passed, price_ratio, aligned_pairs, unmatched_a, unmatched_b, veto = hard_veto_check(
-        ca, cb, block_protected, max_price_ratio=max_price_ratio
+        ca, cb, block_protected, max_price_ratio=max_price_ratio, block_pcts=block_pcts
     )
     if not passed:
         return 0.0, price_ratio, len(aligned_pairs), veto
@@ -783,11 +973,9 @@ def score_cluster_pair(
     if non_generic_aligned == 0 and (unmatched_a or unmatched_b):
         return 0.0, price_ratio, len(aligned_pairs), "only_generic_overlap"
 
-    ta = [t for t in ca["content_tokens"] if t not in SOFT_TOKENS]
-    tb = [t for t in cb["content_tokens"] if t not in SOFT_TOKENS]
     w_match = sum(0.5 * (idf_map.get(x, 2.0) + idf_map.get(y, 2.0)) for x, y in aligned_pairs)
-    w_a = sum(idf_map.get(x, 2.0) for x in ta)
-    w_b = sum(idf_map.get(y, 2.0) for y in tb)
+    w_a = sum(idf_map.get(x, 2.0) for x, _ in aligned_pairs) + sum(idf_map.get(x, 2.0) for x in unmatched_a)
+    w_b = sum(idf_map.get(y, 2.0) for _, y in aligned_pairs) + sum(idf_map.get(y, 2.0) for y in unmatched_b)
     idf_sim = (2.0 * w_match) / (w_a + w_b) if (w_a + w_b) > 0 else 0.0
 
     if ca["median_price"] and cb["median_price"]:
@@ -816,6 +1004,16 @@ def smart_merge_block(
         return initial_components, []
 
     block_protected = discover_same_market_differentiators(clusters)
+    block_pcts = collect_block_pcts(clusters)
+
+    all_rows = [r for comp in initial_components for r in comp]
+    top_cat = Counter(r.get("main_category") for r in all_rows).most_common(1)[0][0]
+    in_stock_mkt_counts = Counter(r["market"] for r in all_rows if r.get("in_stock"))
+    is_mono_sku_block = (
+        bool(in_stock_mkt_counts)
+        and max(in_stock_mkt_counts.values()) == 1
+        and len(in_stock_mkt_counts) >= 2
+    )
 
     n_cl = len(clusters)
     df: Counter[str] = Counter()
@@ -833,7 +1031,11 @@ def smart_merge_block(
 
     prefix_idx: dict[str, list[int]] = defaultdict(list)
     for c in clusters:
-        seen_p = {t[:3] for t in c["content_tokens"] if len(t) >= 3 and t not in SOFT_TOKENS}
+        seen_p = {
+            SYNONYM_INDEX_CANON.get(t, t)[:3]
+            for t in c["content_tokens"]
+            if len(t) >= 3 and t not in SOFT_TOKENS
+        }
         for p in seen_p:
             prefix_idx[p].append(c["idx"])
 
@@ -849,7 +1051,9 @@ def smart_merge_block(
 
     for i, j in cand_pairs:
         ca, cb = clusters[i], clusters[j]
-        sim, pr, aligned, veto = score_cluster_pair(ca, cb, idf_map, block_protected, max_price_ratio=hard_pr_cap)
+        sim, pr, aligned, veto = score_cluster_pair(
+            ca, cb, idf_map, block_protected, max_price_ratio=hard_pr_cap, block_pcts=block_pcts
+        )
         if veto:
             continue
         if sim >= 0.65:
@@ -912,7 +1116,8 @@ def smart_merge_block(
         for a_idx in members[ri]:
             for b_idx in members[rj]:
                 _, _, _, veto = score_cluster_pair(
-                    clusters[a_idx], clusters[b_idx], idf_map, block_protected, max_price_ratio=hard_pr_cap
+                    clusters[a_idx], clusters[b_idx], idf_map, block_protected,
+                    max_price_ratio=hard_pr_cap, block_pcts=block_pcts,
                 )
                 if veto:
                     ok = False
@@ -934,6 +1139,194 @@ def smart_merge_block(
             "a_mkt": clusters[i]["rows"][0].get("market"),
             "b_mkt": clusters[j]["rows"][0].get("market"),
             "a_price": clusters[i]["median_price"],
+            "b_price": clusters[j]["median_price"],
+        })
+
+    # Mono-SKU-per-market Core Grocery strict-subset pass: when every market in a
+    # (brand, qty) block stocks at most one SKU, allow a generic/short cluster to
+    # merge with a strict superset (e.g. Nutella "крем" + "крем 13% лешник",
+    # Gorsko "пиво" + "пиво светло 3.5% алкохол") when both are in-stock priced
+    # within 1.35x and pass every hard veto across all merged members.
+    if is_mono_sku_block and top_cat in CORE_GROCERY_CATEGORIES:
+        mono_pr_cap = min(1.35, max_price_ratio)
+        mono_pairs: list[tuple[float, int, int]] = []
+        for i, j in cand_pairs:
+            if find(i) == find(j):
+                continue
+            ca, cb = clusters[i], clusters[j]
+            if ca["median_price"] is None or cb["median_price"] is None:
+                continue
+            passed, pr, aligned_pairs, ua, ub, _ = hard_veto_check(
+                ca, cb, block_protected, max_price_ratio=mono_pr_cap, block_pcts=block_pcts
+            )
+            if not passed or not aligned_pairs or pr > mono_pr_cap:
+                continue
+            if not ua or not ub:
+                extra = ub if not ua else ua
+                if 1 <= len(extra) <= 3:
+                    mono_pairs.append((pr, i, j))
+
+        mono_pairs.sort()
+        for pr, i, j in mono_pairs:
+            ri, rj = find(i), find(j)
+            if ri == rj:
+                continue
+            ok = True
+            for a_idx in members[ri]:
+                for b_idx in members[rj]:
+                    ca_m, cb_m = clusters[a_idx], clusters[b_idx]
+                    passed, _, _, _, _, _ = hard_veto_check(
+                        ca_m, cb_m, block_protected,
+                        max_price_ratio=mono_pr_cap, block_pcts=block_pcts,
+                    )
+                    if not passed:
+                        ok = False
+                        break
+                if not ok:
+                    break
+            if not ok:
+                continue
+
+            parent[rj] = ri
+            members[ri].extend(members[rj])
+            del members[rj]
+            accepted.append({
+                "sim": 1.0,
+                "rule": "mono_subset",
+                "pr": round(pr, 2),
+                "a_raw": clusters[i]["rows"][0].get("name"),
+                "b_raw": clusters[j]["rows"][0].get("name"),
+                "a_mkt": clusters[i]["rows"][0].get("market"),
+                "b_mkt": clusters[j]["rows"][0].get("market"),
+                "a_price": clusters[i]["median_price"],
+                "b_price": clusters[j]["median_price"],
+            })
+
+    final_components = [
+        [row for idx in idxs for row in clusters[idx]["rows"]]
+        for idxs in members.values()
+    ]
+    return final_components, accepted
+
+
+_BARE_GENERIC_ALLOWED = GENERIC_HEAD_NOUNS | {"газиран"}
+
+
+def merge_bare_brand_clusters(
+    components: list[list[dict]],
+    max_price_ratio: float = 1.40,
+    mono_max_price_ratio: float = 1.35,
+) -> tuple[list[list[dict]], list[dict]]:
+    """Attach bare-brand clusters (e.g. 'НУТЕЛА 400 Г', 'КОКА КОЛА 1.75Л') to their
+    unique generic-head counterpart inside the same (manufacturer, base_qty) block.
+
+    Runs after Layers 2-5 so named clusters (e.g. 'крем' + 'какао крем') have already
+    consolidated before bare-brand rows look for a unique target.
+    """
+    if len(components) < 2 or len(components) > 250:
+        return components, []
+
+    clusters = [build_cluster_summary(i, comp) for i, comp in enumerate(components)]
+    bare_idxs = [c["idx"] for c in clusters if c["is_bare_brand"]]
+    if not bare_idxs:
+        return components, []
+
+    block_protected = discover_same_market_differentiators(clusters)
+    block_pcts = collect_block_pcts(clusters)
+
+    all_rows = [r for comp in components for r in comp]
+    top_cat = Counter(r.get("main_category") for r in all_rows).most_common(1)[0][0]
+    in_stock_mkt_counts = Counter(r["market"] for r in all_rows if r.get("in_stock"))
+    is_mono_sku_block = (
+        bool(in_stock_mkt_counts)
+        and max(in_stock_mkt_counts.values()) == 1
+        and len(in_stock_mkt_counts) >= 2
+    )
+    non_bare_idxs = [c["idx"] for c in clusters if not c["is_bare_brand"]]
+
+    parent = {c["idx"]: c["idx"] for c in clusters}
+    members: dict[int, list[int]] = {c["idx"]: [c["idx"]] for c in clusters}
+    accepted: list[dict] = []
+
+    def find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for bi in bare_idxs:
+        cbare = clusters[bi]
+        cands: list[tuple[float, int, str]] = []
+
+        for j in non_bare_idxs:
+            if find(bi) == find(j):
+                continue
+            cj = clusters[j]
+            toks_j = [
+                t for t in cj["content_tokens"]
+                if t not in SOFT_TOKENS and _pct_value(t) is None
+            ]
+            if not toks_j:
+                continue
+
+            if all(t in _BARE_GENERIC_ALLOWED for t in toks_j):
+                passed, pr, _, _, _, _ = hard_veto_check(
+                    cbare, cj, block_protected, max_price_ratio=max_price_ratio, block_pcts=block_pcts
+                )
+                if passed and pr <= max_price_ratio:
+                    cands.append((pr, j, "bare_generic"))
+            elif (
+                is_mono_sku_block
+                and top_cat in CORE_GROCERY_CATEGORIES
+                and len(non_bare_idxs) == 1
+                and len(toks_j) <= 2
+                and any(t in GENERIC_HEAD_NOUNS for t in toks_j)
+                and cbare["median_price"] is not None
+                and cj["median_price"] is not None
+            ):
+                passed, pr, _, _, _, _ = hard_veto_check(
+                    cbare, cj, block_protected, max_price_ratio=mono_max_price_ratio, block_pcts=block_pcts
+                )
+                if passed and pr <= mono_max_price_ratio:
+                    cands.append((pr, j, "bare_mono"))
+
+        cand_roots = {find(j) for _, j, _ in cands}
+        if len(cand_roots) != 1:
+            continue
+
+        pr, j, rule = min(cands)
+        ri, rj = find(bi), find(j)
+        if ri == rj:
+            continue
+
+        pr_cap = mono_max_price_ratio if rule == "bare_mono" else max_price_ratio
+        ok = True
+        for a_idx in members[ri]:
+            for b_idx in members[rj]:
+                passed, _, _, _, _, _ = hard_veto_check(
+                    clusters[a_idx], clusters[b_idx], block_protected,
+                    max_price_ratio=pr_cap, block_pcts=block_pcts,
+                )
+                if not passed:
+                    ok = False
+                    break
+            if not ok:
+                break
+        if not ok:
+            continue
+
+        parent[rj] = ri
+        members[ri].extend(members[rj])
+        del members[rj]
+        accepted.append({
+            "sim": 1.0,
+            "rule": rule,
+            "pr": round(pr, 2),
+            "a_raw": cbare["rows"][0].get("name"),
+            "b_raw": clusters[j]["rows"][0].get("name"),
+            "a_mkt": cbare["rows"][0].get("market"),
+            "b_mkt": clusters[j]["rows"][0].get("market"),
+            "a_price": cbare["median_price"],
             "b_price": clusters[j]["median_price"],
         })
 

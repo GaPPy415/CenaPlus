@@ -10,18 +10,20 @@ import unittest
 import numpy as np
 
 from backend.data.grouping_rules import (
+    BARE_BRAND_SENTINEL,
     clean_name_tokens,
     clean_variant_allowlist,
     consonant_skeleton,
     extract_raw_safety_sig,
     guarded_fuzzy_merge,
+    merge_bare_brand_clusters,
     recover_qty_from_singular_price,
     safety_sigs_compatible,
     smart_merge_block,
     tokens_align,
     unified_base_qty,
 )
-from backend.data.group_products import choose_display_name
+from backend.data.group_products import build_components, build_group_rows, choose_display_name, prepare_rows_layer1
 from backend.data.local_embeddings import layer5_merge_block
 
 
@@ -132,6 +134,91 @@ class Layer1HelpersTests(unittest.TestCase):
             extract_raw_safety_sig("Јогурт Дукат 2.8% 330g"),
             extract_raw_safety_sig("Јогурт Дукат 2,8% 330гр"),
         ))
+        # Foil roll lengths, Q10, egg sizes M/L, multi-pack wipes, and XXL never cross-merge
+        self.assertFalse(safety_sigs_compatible(
+            extract_raw_safety_sig("Fino – Алуминиумска фолија 10m"),
+            extract_raw_safety_sig("Fino – Алуминиумска фолија 20m"),
+        ))
+        self.assertFalse(safety_sigs_compatible(
+            extract_raw_safety_sig("НИВЕА МЛЕКО ЗА ТЕЛО К10 400МЛ"),
+            extract_raw_safety_sig("МЛЕКО НИВЕА ЗА ТЕЛО 400МЛ"),
+        ))
+        self.assertTrue(safety_sigs_compatible(
+            extract_raw_safety_sig("НИВЕА МЛЕКО ЗА ТЕЛО К10 400МЛ"),
+            extract_raw_safety_sig("Nivea Q10 – Млеко за тело 400ml"),
+        ))
+        self.assertFalse(safety_sigs_compatible(
+            extract_raw_safety_sig("Јајца Голден Ег М-10/1"),
+            extract_raw_safety_sig("ЈАЈЦА ГОЛДЕН Л 10/1"),
+        ))
+        self.assertFalse(safety_sigs_compatible(
+            extract_raw_safety_sig("БЕКУТАН ВЛАЖНИ МАРАМЧИЊА 72/1 1/2"),
+            extract_raw_safety_sig("БЕКУТАН ВЛАЖНИ МАРАМЧИЊА 72/1 1/3"),
+        ))
+        self.assertFalse(safety_sigs_compatible(
+            extract_raw_safety_sig("БРИСАЧИ ВИОЛЕТА 2/1"),
+            extract_raw_safety_sig("БРИСАЧИ ТЕТА ВИОЛЕТА 2/1 ХХЛ"),
+        ))
+
+    def test_glued_pct_split_edge_backtick_and_bare_brand_cleanup(self):
+        # Glued %word splits into separate tokens; duplicates collapsed
+        toks = clean_name_tokens(
+            "крем чокол со 13%лешник крем",
+            "КРЕМ ЧОКОЛ. СО 13%ЛЕШНИК 750гр. НУТЕЛА",
+            manufacturer_id=709,
+        )
+        self.assertEqual(toks, ["крем", "чокол", "со", "13%", "лешник"])
+
+        # Leading/trailing Zur backtick=ж
+        toks_zur = clean_name_tokens(
+            "олта лозова ракија",
+            "ЛОЗОВА `ОЛТА КУМОВА РАКИЈА 0.2Л ТИКВЕШ",
+            manufacturer_id=12,
+        )
+        self.assertIn("жолта", toks_zur)
+        self.assertNotIn("олта", toks_zur)
+
+        toks_zur2 = clean_name_tokens(
+            "оран",
+            "ФАНТА ОРАН` ДУО ПАК 2Х1.250МЛ",
+            manufacturer_id=13,
+        )
+        self.assertEqual(toks_zur2, ["оранж"])
+
+        # Bare-brand fallback (product_name=None on branded+sized item) strips qty & tracked packaging
+        bare = clean_name_tokens(
+            "нутела 400g",
+            "НУТЕЛА 400 Г",
+            manufacturer_id=709,
+            mfr_own_tokens={709: {"нутела"}},
+            is_null_product_name=True,
+            has_qty=True,
+            variant={},
+        )
+        self.assertEqual(bare, [BARE_BRAND_SENTINEL])
+
+        bare_pet = clean_name_tokens(
+            "кока кола 1.75l пет",
+            "КОКА КОЛА ПЕТ 1.75L",
+            manufacturer_id=50,
+            mfr_own_tokens={50: {"кока", "кола"}},
+            is_null_product_name=True,
+            has_qty=True,
+            variant={"packaging": "|пет"},
+        )
+        self.assertEqual(bare_pet, [BARE_BRAND_SENTINEL])
+
+        # Non-packaging words (e.g. Ajax glass cleaner where packaging=пумпа) are NOT stripped
+        not_bare = clean_name_tokens(
+            "ајакс стакло 750ml",
+            "АЈАКС СТАКЛО ПУМПА 750мл",
+            manufacturer_id=60,
+            mfr_own_tokens={60: {"ајакс"}},
+            is_null_product_name=True,
+            has_qty=True,
+            variant={"packaging": "|пумпа"},
+        )
+        self.assertEqual(not_bare, ["стакло"])
 
 
 class Layers2To4MatcherTests(unittest.TestCase):
@@ -180,12 +267,94 @@ class Layers2To4MatcherTests(unittest.TestCase):
              _row(8, "zito", "Милка темно чоколадо 100г", "темно чоколадо", price=90)),
             (_row(9, "vero", "Бонбони лешник 200г", "бонбони лешник", price=180),
              _row(10, "zito", "Бонбониера лешник 200г", "бонбониера лешник", price=180)),
+            (_row(11, "spar", "Пиво Горско 0.5л", "пиво", price=48,
+                  main_cat="Алкохолни пијалоци", sub_cat="Пиво"),
+             _row(12, "bigshop", "Пиво Горско 0.5л Light", "лигхт пиво", price=49,
+                  main_cat="Алкохолни пијалоци", sub_cat="Пиво")),
+            # Dairy fat % stays strict even if only one side specifies it
+            (_row(13, "vero", "Јогурт Дукат 1л 2.8%", "2.8% јогурт", price=80,
+                  main_cat="Млечни производи", sub_cat="Јогурт и кисело млеко"),
+             _row(14, "zito", "Јогурт Дукат 1л", "јогурт", price=80,
+                  main_cat="Млечни производи", sub_cat="Јогурт и кисело млеко")),
+            # 0% stays strict in any category
+            (_row(15, "vero", "Пиво Хајнекен 0% 0.33л", "0% пиво", price=60,
+                  main_cat="Алкохолни пијалоци", sub_cat="Пиво"),
+             _row(16, "zito", "Пиво Хајнекен 0.33л", "пиво", price=60,
+                  main_cat="Алкохолни пијалоци", sub_cat="Пиво")),
         ]
         for a, b in pairs:
             with self.subTest(a=a["name"], b=b["name"]):
                 comps, merges = smart_merge_block([[a], [b]], brand_idf={})
                 self.assertEqual(len(comps), 2)
                 self.assertEqual(len(merges), 0)
+
+    def test_nutella_400g_end_to_end_merges_bare_eurocrem_pct_and_xsubcat(self):
+        """Bare-brand, еурокрем, sole-block 13% лешник, and cross-subcat Nutella 400g all unify."""
+        raw_rows = [
+            {
+                "id": "00000000-0000-0000-0000-000000000001", "market": "elida",
+                "manufacturer_id": 709, "name": "Крем Нутела 400гр",
+                "product_name": "крем", "product_name_key": "крем", "product_name_sorted": "крем",
+                "quantity_value": 400.0, "quantity_unit": "g", "is_fluid": False,
+                "variant": {}, "metadata": None, "price": 265, "singular_price": None, "in_stock": True,
+                "main_category": "Сосови, намази и конзерви", "sub_category": "Слатки намази (мед, џем, нутела)",
+            },
+            {
+                "id": "00000000-0000-0000-0000-000000000002", "market": "ramstore",
+                "manufacturer_id": 709, "name": "НУТЕЛА 400 Г",
+                "product_name": None, "product_name_key": "нутела 400g", "product_name_sorted": "400g нутела",
+                "quantity_value": 400.0, "quantity_unit": "g", "is_fluid": False,
+                "variant": {}, "metadata": None, "price": 249, "singular_price": None, "in_stock": True,
+                "main_category": "Сосови, намази и конзерви", "sub_category": "Слатки намази (мед, џем, нутела)",
+            },
+            {
+                "id": "00000000-0000-0000-0000-000000000003", "market": "reptil",
+                "manufacturer_id": 709, "name": "Nutella- еурокрем 400g",
+                "product_name": "еурокрем", "product_name_key": "еурокрем", "product_name_sorted": "еурокрем",
+                "quantity_value": 400.0, "quantity_unit": "g", "is_fluid": False,
+                "variant": {}, "metadata": None, "price": 279, "singular_price": None, "in_stock": True,
+                "main_category": "Сосови, намази и конзерви", "sub_category": "Слатки намази (мед, џем, нутела)",
+            },
+            {
+                "id": "00000000-0000-0000-0000-000000000004", "market": "kam",
+                "manufacturer_id": 709, "name": "КРЕМ НУТЕЛА 400ГР - NUTELLA КРЕМ 13% ЛЕШНИК",
+                "product_name": "крем 13% лешник", "product_name_key": "крем 13% лешник",
+                "product_name_sorted": "13% крем лешник",
+                "quantity_value": 400.0, "quantity_unit": "g", "is_fluid": False,
+                "variant": {}, "metadata": None, "price": 239, "singular_price": None, "in_stock": True,
+                "main_category": "Слатки и грицки", "sub_category": "Кекси, вафли и бисквити",
+            },
+        ]
+        prepared, singletons, _ = prepare_rows_layer1(raw_rows, {}, {709: {"нутела"}})
+        self.assertEqual(singletons, [])
+        c1 = build_components(prepared)
+        c2, _ = smart_merge_block(c1, brand_idf={})
+        c3, _ = merge_bare_brand_clusters(c2)
+        self.assertEqual(len(c3), 1)
+        self.assertEqual(len(c3[0]), 4)
+        # build_group_rows must never persist the __bare__ sentinel
+        built = build_group_rows(c3, 709, mfr_display_names={709: "Нутела"})
+        self.assertNotEqual(built[0][0]["product_name"], BARE_BRAND_SENTINEL)
+        self.assertEqual(built[0][0]["sub_category"], "Слатки намази (мед, џем, нутела)")
+
+    def test_bare_brand_never_merges_with_zero_or_ambiguous_flavors(self):
+        bare = _row(1, "ramstore", "КОКА КОЛА 1.75Л", BARE_BRAND_SENTINEL, price=83,
+                    main_cat="Безалкохолни пијалоци", sub_cat="Газирани сокови")
+        bare["_bare_brand"] = True
+        zero = _row(2, "vero", "КОКА КОЛА ЗЕРО 1.75Л", "зеро", price=84,
+                    main_cat="Безалкохолни пијалоци", sub_cat="Газирани сокови")
+        comps, merges = merge_bare_brand_clusters([[bare], [zero]])
+        self.assertEqual(len(comps), 2)
+        self.assertEqual(len(merges), 0)
+
+        # Pop Kek bare-brand must NOT merge when Vero sells two flavors (какао & лимон)
+        pk_bare = _row(3, "spar", "ПОП КЕК 35ГР", BARE_BRAND_SENTINEL, price=15)
+        pk_bare["_bare_brand"] = True
+        pk_cocoa = _row(4, "vero", "КОЛАЧИ ПОП КЕК КАКАО 35ГР", "какао колачи", price=16)
+        pk_lemon = _row(5, "vero", "КОЛАЧИ ПОП КЕК ЛИМОН 35ГР", "колачи лимон", price=17)
+        comps2, merges2 = merge_bare_brand_clusters([[pk_bare], [pk_cocoa], [pk_lemon]])
+        self.assertEqual(len(comps2), 3)
+        self.assertEqual(len(merges2), 0)
 
 
 class Layer5EmbeddingGuardTests(unittest.TestCase):
@@ -206,7 +375,8 @@ class Layer5EmbeddingGuardTests(unittest.TestCase):
         self.assertEqual(len(comps), 1)
         self.assertEqual(len(merges), 1)
 
-    def test_blocks_different_subcategory_even_at_high_cosine(self):
+    def test_blocks_different_subcategory_without_token_overlap_and_merges_with_shared_head(self):
+        # Different sub_category with ZERO token overlap (Кафе vs Какао) stays blocked
         a = _row(1, "vero", "Кафе Агроплод 100г", "кафе", price=115,
                  main_cat="Топли пијалоци", sub_cat="Кафе", product_name="кафе")
         b = _row(2, "zur", "Какао Агроплод 100г", "какао", price=89,
@@ -215,6 +385,21 @@ class Layer5EmbeddingGuardTests(unittest.TestCase):
         comps, merges = layer5_merge_block([[a], [b]], vecs, cos_thresh=0.72, max_price_ratio=1.80)
         self.assertEqual(len(comps), 2)
         self.assertEqual(len(merges), 0)
+
+        # Different sub_category WITH shared aligned token ("крем") + high cosine + tight price merges
+        c = _row(3, "vero", "КАКАО КРЕМ НУТЕЛА 400Г", "какао крем", price=265,
+                 main_cat="Сосови, намази и конзерви", sub_cat="Слатки намази (мед, џем, нутела)",
+                 product_name="какао крем")
+        d = _row(4, "bigshop", "Чоколаден крем Nutella 400гр", "крем чоколаден", price=246,
+                 main_cat="Слатки и грицки", sub_cat="Чоколади и чоколадни барови",
+                 product_name="чоколаден крем")
+        vecs2 = {
+            "какао крем": self._unit([1.0, 0.0]),
+            "чоколаден крем": self._unit([0.80, 0.60]),  # cos = 0.80 >= 0.75
+        }
+        comps2, merges2 = layer5_merge_block([[c], [d]], vecs2, cos_thresh=0.72, max_price_ratio=1.80)
+        self.assertEqual(len(comps2), 1)
+        self.assertEqual(len(merges2), 1)
 
     def test_skips_non_food_categories(self):
         a = _row(1, "ramstore", "Нурди женски хеланки", "женски хеланки", price=269,

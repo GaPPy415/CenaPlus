@@ -45,13 +45,16 @@ from psycopg2.extras import RealDictCursor, execute_values
 
 from backend.data.db_utils import connect_to_db, refresh_read_views
 from backend.data.grouping_rules import (
+    BARE_BRAND_SENTINEL,
     CORE_GROCERY_CATEGORIES,
     NON_FOOD_CATEGORIES,
+    SYNONYM_INDEX_CANON,
     clean_name_tokens,
     clean_variant_allowlist,
     compute_keys,
     extract_raw_safety_sig,
     guarded_fuzzy_merge,
+    merge_bare_brand_clusters,
     recover_qty_from_singular_price,
     smart_merge_block,
     unified_base_qty,
@@ -113,12 +116,21 @@ def load_name_aliases(conn) -> dict[int, dict[str, str]]:
 
 
 def load_manufacturer_info(conn) -> tuple[dict[int, set[str]], dict[int, str]]:
-    """Return (own_tokens_map, display_name_map) from manufacturers + manufacturer_aliases."""
+    """Return (own_tokens_map, display_name_map) from manufacturers + manufacturer_aliases.
+
+    Only canonical brand tokens and spelling-variant alias tokens are added to
+    `own_tokens_map` so distinct sub-brand tokens merged under a parent brand
+    (e.g. 'рафаело', 'рошер', 'лада', 'мен') are never stripped from product names.
+    """
+    import difflib
+
     own: dict[int, set[str]] = defaultdict(set)
+    canon_by_id: dict[int, str] = {}
     display_names: dict[int, str] = {}
     with conn.cursor() as cur:
         cur.execute("SELECT id, canonical_name, display_name FROM manufacturers")
         for mfr_id, cname, dname in cur.fetchall():
+            canon_by_id[mfr_id] = cname or ""
             for tok in (cname or "").split():
                 if len(tok) >= 4:
                     own[mfr_id].add(tok)
@@ -130,8 +142,19 @@ def load_manufacturer_info(conn) -> tuple[dict[int, set[str]], dict[int, str]]:
                 display_names[mfr_id] = label
         cur.execute("SELECT manufacturer_id, alias FROM manufacturer_aliases")
         for mfr_id, alias in cur.fetchall():
-            for tok in (alias or "").split():
-                if len(tok) >= 4:
+            cname = canon_by_id.get(mfr_id, "")
+            if not alias or not cname:
+                continue
+            cname_toks = [t for t in cname.split() if len(t) >= 4]
+            if not cname_toks:
+                continue
+            # Only add an alias token when that token itself is a close spelling
+            # variant of a token in canonical_name (never strip sub-brand tokens
+            # like 'веритас', 'рафаело', 'рошер', 'лада', 'мен').
+            for tok in alias.split():
+                if len(tok) < 4:
+                    continue
+                if any(difflib.SequenceMatcher(None, tok, ctok).ratio() >= 0.80 for ctok in cname_toks):
                     own[mfr_id].add(tok)
     return dict(own), display_names
 
@@ -306,7 +329,15 @@ def build_components(rows: list[dict]) -> list[list[dict]]:
                 summary.setdefault(key, set()).add(value)
         summaries[name] = summary
 
+    strict_raw_keys = {
+        "_raw_battery", "_raw_spf", "_raw_age_plus", "_raw_len_m",
+        "_raw_q10", "_raw_egg_size", "_raw_mpack", "_raw_xxl",
+    }
+
     def summaries_compatible(a: dict, b: dict) -> bool:
+        for key in strict_raw_keys:
+            if (key in a or key in b) and a.get(key) != b.get(key):
+                return False
         return all(a[key] == b[key] for key in a.keys() & b.keys())
 
     if len(by_name) > 1:
@@ -314,7 +345,7 @@ def build_components(rows: list[dict]) -> list[list[dict]]:
         for name in by_name:
             for token in set(name.split()):
                 if len(token) >= 3:
-                    token_index[token].append(name)
+                    token_index[SYNONYM_INDEX_CANON.get(token, token)].append(name)
 
         seen = set()
         for owners in token_index.values():
@@ -346,7 +377,13 @@ def build_components(rows: list[dict]) -> list[list[dict]]:
                 continue
             placed = False
             for summary, members in clusters:
-                if all(summary.get(key) == value for key, value in variant.items()):
+                strict_ok = all(
+                    summary.get(key) == variant.get(key)
+                    for key in strict_raw_keys
+                    if key in summary or key in variant
+                )
+                shared_ok = all(summary[key] == variant[key] for key in summary.keys() & variant.keys())
+                if strict_ok and shared_ok:
                     for key, value in variant.items():
                         summary.setdefault(key, value)
                     members.append(row)
@@ -385,10 +422,14 @@ def build_group_rows(
     out = []
     for members in components:
         info = representative(members, manufacturer_id=manufacturer_id, mfr_display_names=mfr_display_names)
-        seed = info["seed"]
+        ordered = sorted(members, key=lambda row: str(row["id"]))
+        seed = next((r for r in ordered if not r.get("_bare_brand")), info["seed"])
         group_id = str(uuid.uuid4())
         # Keep non-internal variant keys for display
         variant = {k: v for k, v in (seed["variant"] or {}).items() if not k.startswith("_raw_")}
+        sorted_name = seed.get("product_name_sorted")
+        if sorted_name == BARE_BRAND_SENTINEL:
+            sorted_name = None
         out.append((
             {
                 "id": group_id,
@@ -396,8 +437,8 @@ def build_group_rows(
                 "main_category": info["category"][0],
                 "sub_category": info["category"][1],
                 "manufacturer_id": manufacturer_id,
-                "product_name": seed["product_name_sorted"],
-                "product_name_sorted": seed["product_name_sorted"],
+                "product_name": sorted_name,
+                "product_name_sorted": sorted_name,
                 "quantity_value": seed.get("quantity_value"),
                 "quantity_unit": seed.get("quantity_unit"),
                 "is_fluid": seed.get("is_fluid"),
@@ -437,15 +478,6 @@ def prepare_rows_layer1(
                 d["variant"] = variant_dict(d.get("metadata"))
         raw_sig = extract_raw_safety_sig(d["name"])
         d["_raw_sig"] = raw_sig
-
-        toks = clean_name_tokens(
-            d["product_name_key"], d["name"], d["manufacturer_id"], alias_map, mfr_own_tokens
-        )
-        if not toks:
-            singletons.append(row)
-            continue
-        d["product_name_key"] = " ".join(toks)
-        d["product_name_sorted"] = " ".join(sorted(toks))
         d["variant"] = clean_variant_allowlist(d["variant"], raw_sig)
 
         kind, base_q = unified_base_qty(d["quantity_value"], d["quantity_unit"])
@@ -454,9 +486,37 @@ def prepare_rows_layer1(
             if sp_q is not None:
                 kind, base_q = sp_kind, sp_q
                 recovered_sp += 1
+        # Recover N/1 egg/pack count (e.g. "Јајца Голден Ег М 10/1") when quantity is NULL
+        # and raw name has a single explicit N/1 count (not a multi-pack like "72/1 1/2").
+        if base_q is None:
+            raw_name_s = d.get("name") or ""
+            pk_val = (d["variant"] or {}).get("pack_count", "").lstrip("|")
+            if pk_val.isdigit():
+                pk_int = int(pk_val)
+                if 2 <= pk_int <= 100 and re.search(rf"(?<!\d){pk_int}\s*/\s*1(?![\d/])", raw_name_s):
+                    if not re.search(r"\b1\s*/\s*[2-9]\b", raw_name_s):
+                        kind, base_q = "pcs", float(pk_int)
         d["_qty_kind"] = kind
         d["_base_qty"] = base_q
         d["_has_qty"] = base_q is not None
+
+        toks = clean_name_tokens(
+            d["product_name_key"],
+            d["name"],
+            d["manufacturer_id"],
+            alias_map,
+            mfr_own_tokens,
+            is_null_product_name=d.get("product_name") is None,
+            has_qty=base_q is not None,
+            variant=d["variant"],
+            market=d.get("market"),
+        )
+        if not toks:
+            singletons.append(row)
+            continue
+        d["_bare_brand"] = toks == [BARE_BRAND_SENTINEL]
+        d["product_name_key"] = " ".join(toks)
+        d["product_name_sorted"] = " ".join(sorted(toks))
         rows.append(d)
 
     return rows, singletons, recovered_sp
@@ -647,6 +707,22 @@ def main() -> int:
                 block_comps_final[bk] = merged_c
                 l5_merges.extend(acc)
             print(f"Layer 5 merges (bge-m3 cos>={args.bge_threshold:.2f}, pr<={args.bge_max_price_ratio:.2f}): {len(l5_merges):,}")
+
+    # Post-Layer 5: attach bare-brand clusters (e.g. "НУТЕЛА 400 Г") to unique generic counterparts
+    bare_merges: list[dict] = []
+    for bk, clist in list(block_comps_final.items()):
+        mfr_id, _, base_q = bk
+        if mfr_id is None or base_q is None:
+            continue
+        merged_c, acc = merge_bare_brand_clusters(
+            clist,
+            max_price_ratio=min(1.40, args.bge_max_price_ratio),
+            mono_max_price_ratio=min(1.35, args.bge_max_price_ratio),
+        )
+        block_comps_final[bk] = merged_c
+        bare_merges.extend(acc)
+    if bare_merges:
+        print(f"Bare-brand merges: {len(bare_merges):,} {dict(Counter(m['rule'] for m in bare_merges))}")
 
     all_featured_components: list[list[dict]] = []
     group_rows: list[dict] = []

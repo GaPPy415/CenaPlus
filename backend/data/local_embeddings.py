@@ -22,6 +22,7 @@ from psycopg2.extras import execute_values
 from backend.data.grouping_rules import (
     CORE_GROCERY_CATEGORIES,
     build_cluster_summary,
+    collect_block_pcts,
     discover_same_market_differentiators,
     hard_veto_check,
 )
@@ -220,6 +221,20 @@ def layer5_merge_block(
         return components, []
 
     block_protected = discover_same_market_differentiators(clusters)
+    block_pcts = collect_block_pcts(clusters)
+    xsub_aligned_cos = max(cos_thresh, 0.75)
+    xsub_no_overlap_cos = max(cos_thresh, 0.80)
+    xsub_max_pr = min(max_price_ratio, 1.50)
+
+    def _xsub_allowed(ca: dict, cb: dict, cos_val: float | None, pr_val: float, aligned_pairs: list) -> bool:
+        if ca["sub_category"] == cb["sub_category"]:
+            return True
+        # Known high-cosine false pair (Кафе vs Какао) stays strictly separated
+        if {ca["sub_category"], cb["sub_category"]} == {"Кафе", "Какао"}:
+            return False
+        if aligned_pairs:
+            return (cos_val is None or cos_val >= xsub_aligned_cos) and pr_val <= xsub_max_pr
+        return (cos_val is None or cos_val >= xsub_no_overlap_cos) and pr_val <= min(1.40, xsub_max_pr)
 
     mat = np.stack([vec_lookup[clusters[i]["embed_text"]] for i in emb_indices])
     sim_mat = mat @ mat.T
@@ -234,6 +249,8 @@ def layer5_merge_block(
         for b_pos in range(a_pos + 1, m_count):
             j = emb_indices[b_pos]
             cj = clusters[j]
+            if ci["is_bare_brand"] or cj["is_bare_brand"]:
+                continue
             cos = float(sim_mat[a_pos, b_pos])
             if cos < 0.55:
                 continue
@@ -244,13 +261,16 @@ def layer5_merge_block(
                 if m not in cj["all_markets"]:
                     best_per_node_mkt[(j, m)].append((cos, i))
             if cos >= cos_thresh:
-                if ci["sub_category"] != cj["sub_category"]:
-                    continue
-                passed, pr, _, _, _, _ = hard_veto_check(
-                    ci, cj, block_protected, max_price_ratio=max_price_ratio
+                same_sub = ci["sub_category"] == cj["sub_category"]
+                pr_cap = max_price_ratio if same_sub else xsub_max_pr
+                passed, pr, aligned_pairs, _, _, _ = hard_veto_check(
+                    ci, cj, block_protected, max_price_ratio=pr_cap, block_pcts=block_pcts
                 )
-                if passed and pr <= max_price_ratio:
-                    cand_edges.append((cos, i, j, pr))
+                if not passed or pr > pr_cap:
+                    continue
+                if not _xsub_allowed(ci, cj, cos, pr, aligned_pairs):
+                    continue
+                cand_edges.append((cos, i, j, pr))
 
     for k in best_per_node_mkt:
         best_per_node_mkt[k].sort(reverse=True)
@@ -294,13 +314,13 @@ def layer5_merge_block(
         ok = True
         for a_idx in members[ri]:
             for b_idx in members[rj]:
-                if clusters[a_idx]["sub_category"] != clusters[b_idx]["sub_category"]:
-                    ok = False
-                    break
-                passed, _, _, _, _, _ = hard_veto_check(
-                    clusters[a_idx], clusters[b_idx], block_protected, max_price_ratio=max_price_ratio
+                same_sub = clusters[a_idx]["sub_category"] == clusters[b_idx]["sub_category"]
+                pr_cap = max_price_ratio if same_sub else xsub_max_pr
+                passed, pr_m, aligned_pairs, _, _, _ = hard_veto_check(
+                    clusters[a_idx], clusters[b_idx], block_protected,
+                    max_price_ratio=pr_cap, block_pcts=block_pcts,
                 )
-                if not passed:
+                if not passed or not _xsub_allowed(clusters[a_idx], clusters[b_idx], None, pr_m, aligned_pairs):
                     ok = False
                     break
             if not ok:
