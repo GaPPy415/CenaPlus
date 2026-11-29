@@ -60,7 +60,7 @@ const saveRecentSearch = (query: string): string[] => {
 type DropdownItem =
   | { kind: "recent"; label: string; query: string }
   | { kind: "popular"; label: string; query: string }
-  | { kind: "manufacturer"; name: string; displayName: string; groups: number }
+  | { kind: "manufacturer"; name: string; displayName: string; groups: number; logo: string | null }
   | { kind: "category"; mainCategory: string; subCategory: string | null }
   | {
       kind: "product";
@@ -162,6 +162,7 @@ const SearchCombobox = ({
         name: m.name,
         displayName: m.display_name,
         groups: m.groups,
+        logo: m.logo ?? null,
       });
     }
     for (const c of data?.categories ?? []) {
@@ -480,7 +481,19 @@ const SearchCombobox = ({
                               )}
                             >
                               <span className="flex min-w-0 items-center gap-2">
-                                <Store className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                                {item.logo ? (
+                                  <span className="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border/60 bg-white p-0.5">
+                                    <img
+                                      src={item.logo}
+                                      alt=""
+                                      aria-hidden="true"
+                                      loading="lazy"
+                                      className="max-h-full max-w-full object-contain"
+                                    />
+                                  </span>
+                                ) : (
+                                  <Store className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                                )}
                                 <span className="truncate font-medium">{item.displayName}</span>
                               </span>
                               <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">

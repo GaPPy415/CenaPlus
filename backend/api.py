@@ -2,10 +2,11 @@
 
 from contextlib import contextmanager
 import os
+import re
 import uuid as uuid_lib
 
 from dotenv import find_dotenv, load_dotenv
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 import psycopg2
 from psycopg2.extras import RealDictCursor
@@ -95,9 +96,36 @@ app.add_middleware(
 )
 
 
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
 @app.get("/health")
 def health_check():
     return {"status": "healthy"}
+
+
+@app.get("/images/{sha256}")
+def get_image(sha256: str, request: Request):
+    """Serve a content-addressed local WebP/SVG blob from `image_blobs`."""
+    if not _SHA256_RE.match(sha256):
+        raise HTTPException(404, "Image not found")
+    etag = f'"{sha256}"'
+    cache_headers = {
+        "Cache-Control": "public, max-age=31536000, immutable",
+        "ETag": etag,
+        "X-Content-Type-Options": "nosniff",
+    }
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=cache_headers)
+    with get_cursor() as cur:
+        cur.execute(
+            "SELECT content_type, data FROM image_blobs WHERE sha256 = %s",
+            (sha256,),
+        )
+        row = cur.fetchone()
+    if not row:
+        raise HTTPException(404, "Image not found")
+    return Response(content=bytes(row["data"]), media_type=row["content_type"], headers=cache_headers)
 
 
 @app.get("/categories")
@@ -228,6 +256,11 @@ def get_manufacturer_products(
         "manufacturer": {
             "name": manufacturer["canonical_name"],
             "display_name": manufacturer["display_name"] or manufacturer["canonical_name"],
+            "logo": (
+                f"/api/images/{manufacturer['logo_sha256']}"
+                if manufacturer.get("logo_sha256")
+                else None
+            ),
             "groups": manufacturer["groups"],
             "categories": manufacturer["categories"],
             "markets": manufacturer["markets"],
@@ -260,8 +293,10 @@ def get_product_detail(g_id: str = Query(..., description="Group id (uuid)")):
                    g.quantity_value,
                    g.quantity_unit,
                    g.is_fluid,
+                   g.image_sha256,
                    mf.canonical_name AS manufacturer,
-                   COALESCE(mf.display_name, mf.canonical_name) AS manufacturer_display_name
+                   COALESCE(mf.display_name, mf.canonical_name) AS manufacturer_display_name,
+                   mf.logo_sha256 AS manufacturer_logo_sha256
             FROM groups g
             LEFT JOIN manufacturers mf ON mf.id = g.manufacturer_id
             WHERE g.id = %s
@@ -306,8 +341,11 @@ def get_product_detail(g_id: str = Query(..., description="Group id (uuid)")):
                 (markets,),
             )
             market_updates = {r["market"]: r["last_updated"] for r in cur.fetchall()}
+        local_img = f"/api/images/{group['image_sha256']}" if group.get("image_sha256") else None
         for o in offers:
             o["market_last_updated"] = market_updates.get(o["market"])
+            if local_img:
+                o["image"] = local_img
 
     available = [o for o in offers if o["in_stock"]]
     prices = [o["price"] for o in available if o["price"] is not None]
@@ -321,8 +359,18 @@ def get_product_detail(g_id: str = Query(..., description="Group id (uuid)")):
         "savings": (max(prices) - min(prices)) if len(prices) > 1 else None,
     }
 
+    group_payload = {
+        k: v for k, v in group.items() if k not in ("image_sha256", "manufacturer_logo_sha256")
+    }
+    group_payload["manufacturer_logo"] = (
+        f"/api/images/{group['manufacturer_logo_sha256']}"
+        if group.get("manufacturer_logo_sha256")
+        else None
+    )
+    group_payload["kratok_rok"] = any(o["kratok_rok"] for o in offers)
+
     return {
-        "group": {**group, "kratok_rok": any(o["kratok_rok"] for o in offers)},
+        "group": group_payload,
         "offers": offers,
         "stats": stats,
     }

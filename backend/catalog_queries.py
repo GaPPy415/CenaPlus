@@ -170,27 +170,27 @@ def build_listing_filters(
 
 RESOLVE_MANUFACTURER_SQL = """
     WITH RECURSIVE seed AS (
-        SELECT m.id, m.canonical_name, m.display_name, m.merged_into, 0 AS priority
+        SELECT m.id, m.canonical_name, m.display_name, m.merged_into, m.logo_sha256, 0 AS priority
         FROM manufacturers m
         WHERE m.canonical_name = %s
         UNION
-        SELECT m.id, m.canonical_name, m.display_name, m.merged_into, 1 AS priority
+        SELECT m.id, m.canonical_name, m.display_name, m.merged_into, m.logo_sha256, 1 AS priority
         FROM manufacturers m
         JOIN manufacturer_aliases a ON a.manufacturer_id = m.id
         WHERE a.alias = %s
     ),
     chain AS (
-        SELECT id, canonical_name, display_name, merged_into, priority, 0 AS depth
+        SELECT id, canonical_name, display_name, merged_into, logo_sha256, priority, 0 AS depth
         FROM seed
         UNION ALL
-        SELECT m.id, m.canonical_name, m.display_name, m.merged_into,
+        SELECT m.id, m.canonical_name, m.display_name, m.merged_into, m.logo_sha256,
                c.priority, c.depth + 1
         FROM manufacturers m
         JOIN chain c ON m.id = c.merged_into
         WHERE c.merged_into IS NOT NULL AND c.depth < 16
     ),
     resolved AS (
-        SELECT id, canonical_name, display_name
+        SELECT id, canonical_name, display_name, logo_sha256
         FROM chain
         WHERE merged_into IS NULL
         ORDER BY priority, depth
@@ -199,6 +199,7 @@ RESOLVE_MANUFACTURER_SQL = """
     SELECT r.id,
            r.canonical_name,
            r.display_name,
+           r.logo_sha256,
            COALESCE(ms.groups, 0) AS groups,
            COALESCE(ms.categories, 0) AS categories,
            COALESCE(ms.markets, 0) AS markets,

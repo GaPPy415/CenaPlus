@@ -469,6 +469,7 @@ def _fetch_manufacturer_suggestions(cur, tokens: list[dict], limit: int = 4) -> 
         )
         SELECT m.canonical_name AS name,
                COALESCE(m.display_name, m.canonical_name) AS display_name,
+               m.logo_sha256,
                ms.groups,
                (
                    CASE WHEN public.mk_to_search_latin(m.canonical_name) = %s THEN 10.0 ELSE 0.0 END
@@ -499,6 +500,7 @@ def _fetch_manufacturer_suggestions(cur, tokens: list[dict], limit: int = 4) -> 
             "name": row["name"],
             "display_name": row["display_name"],
             "groups": int(row["groups"]),
+            "logo": f"/api/images/{row['logo_sha256']}" if row.get("logo_sha256") else None,
         }
         for row in cur.fetchall()
     ]

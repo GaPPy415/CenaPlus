@@ -45,6 +45,7 @@ const ManufacturerView = () => {
   const [params, setParams] = useSearchParams();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [mobileMarketsOpen, setMobileMarketsOpen] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
 
   const name = params.get("manufacturer_name") ?? "";
   const page = Math.max(1, parseInt(params.get("page") ?? "1", 10) || 1);
@@ -64,6 +65,7 @@ const ManufacturerView = () => {
   useEffect(() => {
     setFiltersOpen(false);
     setMobileMarketsOpen(false);
+    setLogoFailed(false);
   }, [name]);
 
   const updateParams = (patch: Record<string, string | null>, scrollToTop = false) => {
@@ -314,12 +316,23 @@ const ManufacturerView = () => {
       {/* Brand header card */}
       <header className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
         <div className="flex items-start gap-4">
-          <div
-            aria-hidden="true"
-            className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border border-primary/20 bg-accent font-heading text-xl font-bold text-accent-foreground"
-          >
-            {monogram}
-          </div>
+          {data?.manufacturer.logo && !logoFailed ? (
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-white p-1.5 shadow-sm">
+              <img
+                src={data.manufacturer.logo}
+                alt={brandLabel}
+                onError={() => setLogoFailed(true)}
+                className="max-h-full max-w-full object-contain"
+              />
+            </div>
+          ) : (
+            <div
+              aria-hidden="true"
+              className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border border-primary/20 bg-accent font-heading text-xl font-bold text-accent-foreground"
+            >
+              {monogram}
+            </div>
+          )}
 
           <div className="min-w-0 flex-1">
             {isLoading && !data ? (

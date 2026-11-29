@@ -19,13 +19,16 @@ import numpy as np
 import requests
 from psycopg2.extras import execute_values
 
-from backend.data.grouping_rules import (
-    CORE_GROCERY_CATEGORIES,
+from backend.data.grouping_matcher import (
+    ClusterUnionFind,
     build_cluster_summary,
     collect_block_pcts,
     discover_same_market_differentiators,
     hard_veto_check,
+    is_mutual_nearest_neighbor,
+    merge_record,
 )
+from backend.data.grouping_rules import CORE_GROCERY_CATEGORIES
 
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
 OLLAMA_EMBED_MODEL = os.getenv("OLLAMA_EMBED_MODEL", "bge-m3:latest")
@@ -275,79 +278,31 @@ def layer5_merge_block(
     for k in best_per_node_mkt:
         best_per_node_mkt[k].sort(reverse=True)
 
-    qualifying: list[tuple[float, int, int, float]] = []
-    for cos, i, j, pr in cand_edges:
-        ci, cj = clusters[i], clusters[j]
-        is_mnn = False
-        for ma in ci["all_markets"]:
-            for mb in cj["all_markets"]:
-                if ma == mb:
-                    continue
-                la = best_per_node_mkt.get((i, mb), [])
-                lb = best_per_node_mkt.get((j, ma), [])
-                if la and lb and la[0][1] == j and lb[0][1] == i:
-                    margin_a = la[0][0] - (la[1][0] if len(la) > 1 else 0.0)
-                    margin_b = lb[0][0] - (lb[1][0] if len(lb) > 1 else 0.0)
-                    if min(margin_a, margin_b) >= margin_min:
-                        is_mnn = True
-                        break
-            if is_mnn:
-                break
-        if is_mnn:
-            qualifying.append((cos, i, j, pr))
-
+    qualifying = [
+        (cos, i, j, pr)
+        for cos, i, j, pr in cand_edges
+        if is_mutual_nearest_neighbor(i, j, clusters[i], clusters[j], best_per_node_mkt, margin_min)
+    ]
     qualifying.sort(key=lambda x: x[0], reverse=True)
-    parent = {c["idx"]: c["idx"] for c in clusters}
-    members: dict[int, list[int]] = {c["idx"]: [c["idx"]] for c in clusters}
+
+    uf = ClusterUnionFind(clusters)
     accepted: list[dict] = []
 
-    def find(x: int) -> int:
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
+    def _pair_ok(a_idx: int, b_idx: int) -> bool:
+        ca, cb = clusters[a_idx], clusters[b_idx]
+        pr_cap = max_price_ratio if ca["sub_category"] == cb["sub_category"] else xsub_max_pr
+        passed, pr_m, aligned_pairs, _, _, _ = hard_veto_check(
+            ca, cb, block_protected, max_price_ratio=pr_cap, block_pcts=block_pcts,
+        )
+        return passed and _xsub_allowed(ca, cb, None, pr_m, aligned_pairs)
 
     for cos, i, j, pr in qualifying:
-        ri, rj = find(i), find(j)
-        if ri == rj:
-            continue
-        ok = True
-        for a_idx in members[ri]:
-            for b_idx in members[rj]:
-                same_sub = clusters[a_idx]["sub_category"] == clusters[b_idx]["sub_category"]
-                pr_cap = max_price_ratio if same_sub else xsub_max_pr
-                passed, pr_m, aligned_pairs, _, _, _ = hard_veto_check(
-                    clusters[a_idx], clusters[b_idx], block_protected,
-                    max_price_ratio=pr_cap, block_pcts=block_pcts,
-                )
-                if not passed or not _xsub_allowed(clusters[a_idx], clusters[b_idx], None, pr_m, aligned_pairs):
-                    ok = False
-                    break
-            if not ok:
-                break
-        if not ok:
-            continue
+        if uf.try_merge(i, j, _pair_ok):
+            accepted.append(
+                merge_record(clusters[i], clusters[j], pr, cos=round(cos, 3), sub_cat=clusters[i]["sub_category"])
+            )
 
-        parent[rj] = ri
-        members[ri].extend(members[rj])
-        del members[rj]
-        accepted.append({
-            "cos": round(cos, 3),
-            "pr": round(pr, 2),
-            "sub_cat": clusters[i]["sub_category"],
-            "a_raw": clusters[i]["rows"][0].get("name"),
-            "b_raw": clusters[j]["rows"][0].get("name"),
-            "a_mkt": clusters[i]["rows"][0].get("market"),
-            "b_mkt": clusters[j]["rows"][0].get("market"),
-            "a_price": clusters[i]["median_price"],
-            "b_price": clusters[j]["median_price"],
-        })
-
-    final_components = [
-        [row for idx in idxs for row in clusters[idx]["rows"]]
-        for idxs in members.values()
-    ]
-    return final_components, accepted
+    return uf.components(), accepted
 
 
 def main() -> int:

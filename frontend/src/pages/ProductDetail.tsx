@@ -637,7 +637,18 @@ const ProductDetail = () => {
                   aria-label={`Сите производи од ${group.manufacturer_display_name ?? group.manufacturer}`}
                   className="inline-flex min-h-[30px] items-center gap-1.5 rounded-full border border-border bg-muted/60 px-3 py-1 text-xs font-semibold text-foreground transition-colors hover:border-primary/40 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <Store className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                  {group.manufacturer_logo ? (
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border/60 bg-white p-0.5">
+                      <img
+                        src={group.manufacturer_logo}
+                        alt=""
+                        aria-hidden="true"
+                        className="max-h-full max-w-full object-contain"
+                      />
+                    </span>
+                  ) : (
+                    <Store className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                  )}
                   <span>{group.manufacturer_display_name ?? group.manufacturer}</span>
                   <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
                 </Link>

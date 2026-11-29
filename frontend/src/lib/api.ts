@@ -34,6 +34,7 @@ export interface SuggestManufacturer {
   name: string;
   display_name: string;
   groups: number;
+  logo?: string | null;
 }
 
 export interface SuggestCategory {
@@ -88,6 +89,7 @@ export interface ProductDetail {
     is_fluid: boolean | null;
     manufacturer: string | null;
     manufacturer_display_name: string | null;
+    manufacturer_logo?: string | null;
     kratok_rok: boolean;
   };
   offers: ProductOffer[];
@@ -172,6 +174,7 @@ export interface ManufacturerListing {
   manufacturer: {
     name: string;
     display_name: string;
+    logo?: string | null;
     groups: number;
     categories: number;
     markets: number;

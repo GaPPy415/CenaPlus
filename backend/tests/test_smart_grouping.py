@@ -9,6 +9,8 @@ import unittest
 
 import numpy as np
 
+from backend.data.grouping_display import build_group_rows, choose_display_name
+from backend.data.grouping_matcher import merge_bare_brand_clusters, smart_merge_block
 from backend.data.grouping_rules import (
     BARE_BRAND_SENTINEL,
     clean_name_tokens,
@@ -16,14 +18,12 @@ from backend.data.grouping_rules import (
     consonant_skeleton,
     extract_raw_safety_sig,
     guarded_fuzzy_merge,
-    merge_bare_brand_clusters,
     recover_qty_from_singular_price,
     safety_sigs_compatible,
-    smart_merge_block,
     tokens_align,
     unified_base_qty,
 )
-from backend.data.group_products import build_components, build_group_rows, choose_display_name, prepare_rows_layer1
+from backend.data.group_products import build_components, prepare_rows_layer1
 from backend.data.local_embeddings import layer5_merge_block
 
 
