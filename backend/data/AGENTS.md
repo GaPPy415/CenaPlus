@@ -10,7 +10,7 @@ Data pipeline orchestration for CenaPlus: scrape → categorize → extract feat
 | `db_utils.py` | PostgreSQL connection, upsert/batch update helpers, in-stock status management |
 | `categorize_products.py` | Two-stage Gemini 3.1 Flash-Lite categorization (main → sub), Pydantic `response_schema`, batched via shared `RateLimiter` + `call_with_retries` |
 | `extract_features.py` | Gemini 3.1 Flash-Lite feature extraction (manufacturer / product_name / quantity / metadata) into `products`; deterministic canonicalisation in Python; skips `Разно`/`Останато` |
-| `group_products.py` | 5-layer non-LLM grouping + 4-tier display titles (`reptil` → `bigshop` → synthesized `Brand – Product Size` → cleanest raw fallback). `--apply` truncates `groups` and rewrites every `group_id` |
+| `group_products.py` | 5-layer non-LLM grouping + 4-tier display titles (`reptil` → `bigshop` → synthesized `Brand – Product Size` → cleanest raw fallback). `--apply` is **incremental by default** (only dirty blocks, preserves UUIDs & images); `--full-rebuild` rebuilds all groups while preserving stable UUIDs and existing images |
 | `grouping_rules.py` | Layers 1–4 deterministic/IR rules: unified `base_qty`, `singular_price` qty recovery, raw safety specs, variant allowlist, consonant-skeleton/prefix alignment, same-market differentiators, Block-IDF + MNN matching |
 | `local_embeddings.py` | Layer 5 Ollama `bge-m3` client & `public.bge_text_embeddings` (`vector(1024)`) cache for guarded semantic merging inside multi-market Core Grocery blocks |
 | `text_utils.py` | Shared `normalize_string()` (lowercase + Cyrillic transliteration + punctuation flattening) and `strip_quantity_tokens()` — used by `backend/api.py`, `extract_features.py`, `grouping_rules.py` |

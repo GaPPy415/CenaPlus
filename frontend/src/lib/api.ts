@@ -170,6 +170,41 @@ export interface ManufacturerSubCategory {
   count: number;
 }
 
+export type ManufacturerSortBy = "products" | "name" | "markets";
+
+export interface ManufacturerSummary {
+  name: string;
+  display_name: string;
+  logo: string | null;
+  groups: number;
+  categories: number;
+  markets: number;
+}
+
+export interface ManufacturersResponse {
+  total: number;
+  page: number;
+  per_page: number;
+  data: ManufacturerSummary[];
+}
+
+export async function fetchManufacturers(options: {
+  q?: string;
+  sort?: ManufacturerSortBy;
+  page?: number;
+  perPage?: number;
+} = {}): Promise<ManufacturersResponse> {
+  const { q = "", sort = "products", page = 1, perPage = 48 } = options;
+  let url = `${API_BASE}/manufacturers?sort=${encodeURIComponent(sort)}&page=${page}&per_page=${perPage}`;
+  const trimmed = q.trim();
+  if (trimmed) {
+    url += `&q=${encodeURIComponent(trimmed)}`;
+  }
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Failed to fetch manufacturers: ${res.status}`);
+  return res.json();
+}
+
 export interface ManufacturerListing {
   manufacturer: {
     name: string;

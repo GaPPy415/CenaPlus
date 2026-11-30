@@ -13,6 +13,7 @@ from psycopg2.extras import RealDictCursor
 from psycopg2.pool import ThreadedConnectionPool
 
 from backend.catalog_queries import (
+    ManufacturerSortBy,
     PerPage,
     RESOLVE_MANUFACTURER_SQL,
     SearchSortBy,
@@ -21,12 +22,13 @@ from backend.catalog_queries import (
     build_listing_filters,
     match_manufacturer_subcategories,
     normalize_list_param,
+    resolve_manufacturer_order_by,
     resolve_order_by,
     resolve_search_order_by,
     unwrap_param,
 )
 from backend.data.constants import CATEGORIES
-from backend.data.text_utils import normalize_string
+from backend.data.text_utils import normalize_string, to_search_latin
 from backend.search_service import (
     SEARCH_WORD_SIMILARITY_THRESHOLD,
     run_product_search,
@@ -170,6 +172,98 @@ def suggest_search(
     limit_val = max(1, min(10, int(unwrap_param(limit))))
     with get_cursor() as cur:
         return run_suggestions(cur, query=q, limit=limit_val)
+
+
+@app.get("/manufacturers")
+def list_manufacturers(
+    q: str | None = Query(None, max_length=120),
+    sort: ManufacturerSortBy = Query(ManufacturerSortBy.products),
+    page: int = Query(1, ge=1),
+    per_page: int = Query(48, ge=1, le=100),
+):
+    """Paginated directory of all active manufacturers with in-stock products."""
+    page_value = max(1, int(unwrap_param(page)))
+    per_page_value = max(1, min(100, int(unwrap_param(per_page))))
+    offset = per_page_value * (page_value - 1)
+    raw_q = unwrap_param(q)
+    q_clean = (raw_q or "").strip() if isinstance(raw_q, str) else ""
+    q_lat = to_search_latin(q_clean) if q_clean else ""
+    order_by_sql = resolve_manufacturer_order_by(sort)
+
+    where_clauses = ["m.merged_into IS NULL", "ms.groups > 0"]
+    filter_params: list = []
+
+    if q_lat:
+        like_pat = f"%{q_lat}%"
+        where_clauses.append(
+            """(
+                public.mk_to_search_latin(m.canonical_name || ' ' || COALESCE(m.display_name, '')) LIKE %s
+                OR EXISTS (
+                    SELECT 1
+                    FROM public.manufacturer_aliases ma
+                    WHERE ma.manufacturer_id = m.id
+                      AND public.mk_to_search_latin(ma.alias) LIKE %s
+                )
+            )"""
+        )
+        filter_params.extend([like_pat, like_pat])
+
+    where_sql = " AND ".join(where_clauses)
+
+    with get_cursor() as cur:
+        cur.execute(
+            f"""
+            SELECT COUNT(*) AS count
+            FROM public.manufacturer_stats ms
+            JOIN public.manufacturers m ON m.id = ms.manufacturer_id
+            WHERE {where_sql}
+            """,
+            filter_params,
+        )
+        total = cur.fetchone()["count"]
+
+        if q_lat:
+            prefix_pat = f"{q_lat}%"
+            order_sql = f"(public.mk_to_search_latin(COALESCE(m.display_name, m.canonical_name)) LIKE %s) DESC, {order_by_sql}"
+            select_params = [*filter_params, prefix_pat, per_page_value, offset]
+        else:
+            order_sql = order_by_sql
+            select_params = [*filter_params, per_page_value, offset]
+
+        cur.execute(
+            f"""
+            SELECT m.canonical_name,
+                   m.display_name,
+                   m.logo_sha256,
+                   ms.groups,
+                   ms.categories,
+                   ms.markets
+            FROM public.manufacturer_stats ms
+            JOIN public.manufacturers m ON m.id = ms.manufacturer_id
+            WHERE {where_sql}
+            ORDER BY {order_sql}
+            LIMIT %s OFFSET %s
+            """,
+            select_params,
+        )
+        rows = cur.fetchall()
+
+    return {
+        "total": total,
+        "page": page_value,
+        "per_page": per_page_value,
+        "data": [
+            {
+                "name": row["canonical_name"],
+                "display_name": row["display_name"] or row["canonical_name"],
+                "logo": f"/api/images/{row['logo_sha256']}" if row.get("logo_sha256") else None,
+                "groups": row["groups"],
+                "categories": row["categories"],
+                "markets": row["markets"],
+            }
+            for row in rows
+        ],
+    }
 
 
 @app.get("/manufacturer")

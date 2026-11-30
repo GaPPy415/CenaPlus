@@ -9,6 +9,7 @@ import Index from "./pages/Index";
 
 const SearchResults = lazy(() => import("./pages/SearchResults"));
 const ProductDetail = lazy(() => import("./pages/ProductDetail"));
+const Manufacturers = lazy(() => import("./pages/Manufacturers"));
 const ManufacturerView = lazy(() => import("./pages/ManufacturerView"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
@@ -59,6 +60,7 @@ const App = () => (
                   <Route path="/" element={<Index />} />
                   <Route path="/search" element={<SearchResults />} />
                   <Route path="/product" element={<ProductDetail />} />
+                  <Route path="/manufacturers" element={<Manufacturers />} />
                   <Route path="/manufacturer" element={<ManufacturerView />} />
                   <Route path="*" element={<NotFound />} />
                 </Routes>

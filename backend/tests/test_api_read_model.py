@@ -16,6 +16,7 @@ from backend.api import (
     get_main_category_products,
     get_manufacturer_products,
     get_product_detail,
+    list_manufacturers,
     search_products,
 )
 from backend.data.db_utils import connect_to_db, refresh_read_views
@@ -456,6 +457,31 @@ class ApiReadModelTests(unittest.TestCase):
 
         search_amt = search_products("кока кола", page=1, per_page=12, sort="discount_amount", order="desc")
         self.assertGreaterEqual(search_amt["total"], 0)
+
+    def test_list_manufacturers_directory(self):
+        # Default sort by products (biggest first)
+        top = list_manufacturers(page=1, per_page=18, sort="products")
+        self.assertGreater(top["total"], 100)
+        self.assertEqual(len(top["data"]), 18)
+        counts = [m["groups"] for m in top["data"]]
+        self.assertEqual(counts, sorted(counts, reverse=True))
+        for m in top["data"]:
+            self.assertEqual(set(m.keys()), {"name", "display_name", "logo", "groups", "categories", "markets"})
+            self.assertGreater(m["groups"], 0)
+
+        # Dual-script search (Latin query finds Cyrillic manufacturer)
+        nivea_lat = list_manufacturers(q="nivea", page=1, per_page=10)
+        self.assertGreaterEqual(nivea_lat["total"], 1)
+        self.assertTrue(any(m["name"] == "нивеа" for m in nivea_lat["data"]))
+
+        # Sort by markets
+        by_mkts = list_manufacturers(page=1, per_page=12, sort="markets")
+        mkt_counts = [m["markets"] for m in by_mkts["data"]]
+        self.assertEqual(mkt_counts, sorted(mkt_counts, reverse=True))
+
+        # Sort by name
+        by_name = list_manufacturers(page=1, per_page=12, sort="name")
+        self.assertEqual(len(by_name["data"]), 12)
 
 
 if __name__ == "__main__":

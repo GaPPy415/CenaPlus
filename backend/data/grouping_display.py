@@ -162,10 +162,29 @@ def representative(
     return {"category": category, "name": name or "", "seed": ordered[0]}
 
 
+def pick_stable_group_id(members: list[dict], claimed_ids: set[str] | None = None) -> str:
+    """Reuse the majority existing group_id among members when available and unclaimed."""
+    if claimed_ids is not None:
+        counts = Counter(
+            str(r["group_id"])
+            for r in members
+            if r.get("group_id") and str(r["group_id"]) not in claimed_ids
+        )
+        if counts:
+            gid = min(counts.keys(), key=lambda g: (-counts[g], g))
+            claimed_ids.add(gid)
+            return gid
+    gid = str(uuid.uuid4())
+    if claimed_ids is not None:
+        claimed_ids.add(gid)
+    return gid
+
+
 def build_group_rows(
     components: list[list[dict]],
     manufacturer_id,
     mfr_display_names: dict[int, str] | None = None,
+    claimed_ids: set[str] | None = None,
 ):
     """Turn components into (group row, member updates)."""
     out = []
@@ -173,7 +192,7 @@ def build_group_rows(
         info = representative(members, manufacturer_id=manufacturer_id, mfr_display_names=mfr_display_names)
         ordered = sorted(members, key=lambda row: str(row["id"]))
         seed = next((r for r in ordered if not r.get("_bare_brand")), info["seed"])
-        group_id = str(uuid.uuid4())
+        group_id = pick_stable_group_id(members, claimed_ids)
         variant = {k: v for k, v in (seed["variant"] or {}).items() if not k.startswith("_raw_")}
         sorted_name = seed.get("product_name_sorted")
         if sorted_name == BARE_BRAND_SENTINEL:

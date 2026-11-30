@@ -22,10 +22,10 @@ Algorithm:
     - Skips gracefully when Ollama is unavailable or `--no-embeddings` is set.
 
 Usage:
-    python -m backend.data.group_products --dry-run
-    python -m backend.data.group_products --dry-run --no-embeddings
-    python -m backend.data.group_products --dry-run --warm-cache
-    python -m backend.data.group_products --apply        # truncate groups, rebuild
+    python -m backend.data.group_products --dry-run                      # preview incremental grouping
+    python -m backend.data.group_products --apply                        # incremental: only dirty blocks
+    python -m backend.data.group_products --dry-run --full-rebuild       # preview full rebuild
+    python -m backend.data.group_products --apply --full-rebuild         # full rebuild + re-attach images
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ from dotenv import find_dotenv, load_dotenv
 from psycopg2.extras import RealDictCursor, execute_values
 
 from backend.data.db_utils import connect_to_db, refresh_read_views
-from backend.data.grouping_display import build_group_rows, representative
+from backend.data.grouping_display import build_group_rows, pick_stable_group_id, representative
 from backend.data.grouping_matcher import merge_bare_brand_clusters, smart_merge_block
 from backend.data.grouping_rules import (
     BARE_BRAND_SENTINEL,
@@ -71,7 +71,7 @@ from backend.data.local_embeddings import (
 )
 
 FEATURE_ROWS_SQL = """
-    SELECT id, market, manufacturer_id, product_name, product_name_key, product_name_sorted,
+    SELECT id, group_id, market, manufacturer_id, product_name, product_name_key, product_name_sorted,
            quantity_value, quantity_unit, is_fluid, variant, metadata, price, singular_price, in_stock,
            main_category, sub_category, name
     FROM products
@@ -79,9 +79,19 @@ FEATURE_ROWS_SQL = """
 """
 
 UNEXTRACTED_SQL = """
-    SELECT id, market, name, main_category, sub_category
+    SELECT id, group_id, market, name, main_category, sub_category
     FROM products
     WHERE features_extracted_at IS NULL
+"""
+
+PENDING_PRODUCTS_SQL = """
+    SELECT p.id, p.group_id, p.market, p.manufacturer_id, p.product_name, p.product_name_key,
+           p.product_name_sorted, p.quantity_value, p.quantity_unit, p.is_fluid, p.variant,
+           p.metadata, p.price, p.singular_price, p.in_stock, p.main_category, p.sub_category,
+           p.name, p.features_extracted_at
+    FROM products p
+    WHERE p.group_id IS NULL
+       OR NOT EXISTS (SELECT 1 FROM groups g WHERE g.id = p.group_id)
 """
 
 INSERT_GROUPS_SQL = """
@@ -90,6 +100,31 @@ INSERT_GROUPS_SQL = """
                         is_fluid, variant_key, clean_name)
     VALUES %s
 """
+
+UPSERT_GROUPS_SQL = """
+    INSERT INTO groups (id, name, main_category, sub_category, manufacturer_id,
+                        product_name, product_name_sorted, quantity_value, quantity_unit,
+                        is_fluid, variant_key, clean_name)
+    VALUES %s
+    ON CONFLICT (id) DO UPDATE SET
+        name                = EXCLUDED.name,
+        main_category       = EXCLUDED.main_category,
+        sub_category        = EXCLUDED.sub_category,
+        manufacturer_id     = EXCLUDED.manufacturer_id,
+        product_name        = EXCLUDED.product_name,
+        product_name_sorted = EXCLUDED.product_name_sorted,
+        quantity_value      = EXCLUDED.quantity_value,
+        quantity_unit       = EXCLUDED.quantity_unit,
+        is_fluid            = EXCLUDED.is_fluid,
+        variant_key         = EXCLUDED.variant_key,
+        clean_name          = EXCLUDED.clean_name
+"""
+
+GROUP_COLUMNS = (
+    "id", "name", "main_category", "sub_category", "manufacturer_id",
+    "product_name", "product_name_sorted", "quantity_value", "quantity_unit",
+    "is_fluid", "variant_key", "clean_name",
+)
 
 UPDATE_PRODUCTS_SQL = """
     UPDATE products AS p
@@ -403,57 +438,19 @@ def print_coverage_summary(all_components: list[list[dict]], label: str) -> None
     print(f"  max group size        : {max_group_size} rows | max markets in one group: {max_group_mkts}")
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Non-LLM product grouping (Layers 1-5).")
-    parser.add_argument("--dry-run", action="store_true", help="Compute and print, write nothing to groups/products")
-    parser.add_argument("--apply", action="store_true", help="Truncate groups and write the result")
-    parser.add_argument("--sample", type=int, default=6, help="How many sample merges/groups to print")
-    parser.add_argument("--no-embeddings", action="store_true", help="Skip Layer 5 Ollama bge-m3 semantic merge")
-    parser.add_argument("--bge-threshold", type=float, default=DEFAULT_BGE_THRESHOLD, help="Layer 5 cosine threshold (default 0.72)")
-    parser.add_argument("--bge-margin", type=float, default=DEFAULT_BGE_MARGIN, help="Layer 5 MNN margin (default 0.04)")
-    parser.add_argument("--bge-max-price-ratio", type=float, default=DEFAULT_BGE_MAX_PRICE_RATIO, help="Max in-stock price ratio (default 1.8)")
-    parser.add_argument("--warm-cache", action="store_true", help="Persist newly computed bge-m3 embeddings into bge_text_embeddings even on --dry-run")
-    args = parser.parse_args()
+def _has_product_images_table(conn) -> bool:
+    with conn.cursor() as cur:
+        cur.execute("SELECT to_regclass('public.product_images')")
+        return cur.fetchone()[0] is not None
 
-    if not args.dry_run and not args.apply:
-        parser.error("choose --dry-run or --apply")
 
-    load_dotenv(find_dotenv())
-    try:
-        sys.stdout.reconfigure(encoding="utf-8")
-    except (AttributeError, OSError):
-        pass
-
-    conn = connect_to_db()
-    cur = conn.cursor(cursor_factory=RealDictCursor)
-    cur.execute(FEATURE_ROWS_SQL)
-    featured = [dict(row) for row in cur.fetchall()]
-    cur.execute(UNEXTRACTED_SQL)
-    unextracted = [dict(row) for row in cur.fetchall()]
-
-    aliases = load_name_aliases(conn)
-    mfr_own_tokens, mfr_display_names = load_manufacturer_info(conn)
-
-    started = time.perf_counter()
-    rows, extra_singletons, recovered_sp = prepare_rows_layer1(featured, aliases, mfr_own_tokens)
-    unextracted.extend(extra_singletons)
-
-    print(
-        f"featured rows: {len(rows):,} | singleton rows: {len(unextracted):,} | "
-        f"aliases: {sum(len(t) for t in aliases.values()):,} | singular_price recovered: {recovered_sp:,}"
-    )
-
-    # Layer 1: Unified (manufacturer_id, qty_kind, base_qty) blocking + build_components
-    blocks1: dict[tuple, list[dict]] = defaultdict(list)
-    for row in rows:
-        blocks1[(row["manufacturer_id"], row["_qty_kind"], row["_base_qty"])].append(row)
-
-    block_comps1: dict[tuple, list[list[dict]]] = {
-        bk: build_components(b_rows) for bk, b_rows in blocks1.items()
-    }
-
-    # Layers 2-4: Smart pure-IR merge inside each (manufacturer_id, base_qty) block
-    brand_idf = compute_brand_idf(block_comps1)
+def _run_layers_2_to_5(
+    conn,
+    block_comps1: dict[tuple, list[list[dict]]],
+    brand_idf: dict[int, dict[str, float]],
+    args,
+) -> tuple[dict[tuple, list[list[dict]]], list[dict], list[dict], list[dict]]:
+    """Run Layers 2-4 IR matching, optional Layer 5 bge-m3 merge, and bare-brand attachment."""
     block_comps2: dict[tuple, list[list[dict]]] = {}
     l24_merges: list[dict] = []
 
@@ -474,7 +471,6 @@ def main() -> int:
     l24_by_rule = dict(Counter(m["rule"] for m in l24_merges))
     print(f"Layers 2-4 merges: {len(l24_merges):,} {l24_by_rule}")
 
-    # Layer 5: Optional local Ollama bge-m3 semantic merge on Core Grocery blocks
     block_comps_final: dict[tuple, list[list[dict]]] = {}
     l5_merges: list[dict] = []
 
@@ -503,9 +499,11 @@ def main() -> int:
                 )
                 block_comps_final[bk] = merged_c
                 l5_merges.extend(acc)
-            print(f"Layer 5 merges (bge-m3 cos>={args.bge_threshold:.2f}, pr<={args.bge_max_price_ratio:.2f}): {len(l5_merges):,}")
+            print(
+                f"Layer 5 merges (bge-m3 cos>={args.bge_threshold:.2f}, pr<={args.bge_max_price_ratio:.2f}): "
+                f"{len(l5_merges):,}"
+            )
 
-    # Post-Layer 5: attach bare-brand clusters (e.g. "НУТЕЛА 400 Г") to unique generic counterparts
     bare_merges: list[dict] = []
     for bk, clist in list(block_comps_final.items()):
         mfr_id, _, base_q = bk
@@ -521,23 +519,28 @@ def main() -> int:
     if bare_merges:
         print(f"Bare-brand merges: {len(bare_merges):,} {dict(Counter(m['rule'] for m in bare_merges))}")
 
-    all_featured_components: list[list[dict]] = []
+    return block_comps_final, l24_merges, l5_merges, bare_merges
+
+
+def _make_singleton_rows(
+    unextracted: list[dict],
+    claimed_ids: set[str],
+    existing_by_mkt_name: dict[tuple[str | None, str | None], str] | None = None,
+) -> tuple[list[dict], list[tuple]]:
     group_rows: list[dict] = []
     member_updates: list[tuple] = []
-
-    for (mfr_id, _, _), components in block_comps_final.items():
-        all_featured_components.extend(components)
-        for group_row, members in build_group_rows(components, mfr_id, mfr_display_names=mfr_display_names):
-            group_rows.append(group_row)
-            member_updates.extend(members)
-
-    # unextracted rows: one singleton group per (market, raw name)
     singleton_buckets: dict[tuple, list[dict]] = defaultdict(list)
     for row in unextracted:
         singleton_buckets[(row["market"], row["name"])].append(row)
-    for (_market, name), bucket in singleton_buckets.items():
+
+    for (market, name), bucket in singleton_buckets.items():
         info = representative(bucket)
-        group_id = str(uuid.uuid4())
+        reused = (existing_by_mkt_name or {}).get((market, name))
+        if reused and reused not in claimed_ids:
+            group_id = reused
+            claimed_ids.add(group_id)
+        else:
+            group_id = pick_stable_group_id(bucket, claimed_ids)
         group_rows.append({
             "id": group_id,
             "name": (name or "")[:200],
@@ -556,6 +559,227 @@ def main() -> int:
             (str(r["id"]), group_id, info["category"][0], info["category"][1])
             for r in bucket
         )
+    return group_rows, member_updates
+
+
+def _run_incremental(
+    conn,
+    args,
+    aliases: dict[int, dict[str, str]],
+    mfr_own_tokens: dict[int, set[str]],
+    mfr_display_names: dict[int, str],
+) -> int:
+    """True incremental grouping: only re-cluster blocks containing ungrouped products."""
+    started = time.perf_counter()
+    with conn.cursor(cursor_factory=RealDictCursor) as cur:
+        cur.execute(PENDING_PRODUCTS_SQL)
+        pending = [dict(r) for r in cur.fetchall()]
+
+    if not pending:
+        print("Incremental grouping: 0 ungrouped products — nothing to regroup.")
+        if args.apply:
+            refresh_read_views(conn)
+        return 0
+
+    pending_featured = [r for r in pending if r["features_extracted_at"] is not None]
+    pending_unextracted = [r for r in pending if r["features_extracted_at"] is None]
+
+    # Discover exact dirty (manufacturer_id, qty_kind, base_qty) blocks
+    prep_pending, extra_singletons, _ = prepare_rows_layer1(pending_featured, aliases, mfr_own_tokens)
+    pending_unextracted.extend(extra_singletons)
+
+    dirty_blocks: set[tuple] = {
+        (r["manufacturer_id"], r["_qty_kind"], r["_base_qty"]) for r in prep_pending
+    }
+    dirty_mfrs = sorted({bk[0] for bk in dirty_blocks if bk[0] is not None})
+    has_null_mfr_dirty = any(bk[0] is None for bk in dirty_blocks)
+
+    print(
+        f"[INCREMENTAL] pending: {len(pending):,} "
+        f"(featured: {len(prep_pending):,}, unextracted: {len(pending_unextracted):,}) | "
+        f"dirty blocks: {len(dirty_blocks):,} across {len(dirty_mfrs):,} manufacturers"
+    )
+
+    block_comps_final: dict[tuple, list[list[dict]]] = {}
+    old_gids_touched: set[str] = set()
+    l5_merges: list[dict] = []
+
+    if dirty_blocks:
+        # Fetch all featured rows for affected manufacturers so brand_idf & block clustering
+        # match a full rebuild identically, without touching unrelated manufacturers.
+        scope_featured: list[dict] = []
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            if dirty_mfrs:
+                cur.execute(
+                    FEATURE_ROWS_SQL + " AND manufacturer_id = ANY(%s)",
+                    (dirty_mfrs,),
+                )
+                scope_featured.extend(dict(r) for r in cur.fetchall())
+            if has_null_mfr_dirty:
+                cur.execute(FEATURE_ROWS_SQL + " AND manufacturer_id IS NULL")
+                scope_featured.extend(dict(r) for r in cur.fetchall())
+
+        scope_rows, _, recovered_sp = prepare_rows_layer1(scope_featured, aliases, mfr_own_tokens)
+        all_mfr_blocks: dict[tuple, list[dict]] = defaultdict(list)
+        for row in scope_rows:
+            all_mfr_blocks[(row["manufacturer_id"], row["_qty_kind"], row["_base_qty"])].append(row)
+
+        all_mfr_comps1 = {bk: build_components(b_rows) for bk, b_rows in all_mfr_blocks.items()}
+        brand_idf = compute_brand_idf(all_mfr_comps1)
+
+        dirty_comps1 = {bk: all_mfr_comps1[bk] for bk in dirty_blocks if bk in all_mfr_comps1}
+        for bk in dirty_comps1:
+            for r in all_mfr_blocks[bk]:
+                if r.get("group_id"):
+                    old_gids_touched.add(str(r["group_id"]))
+
+        print(
+            f"  scoped rows in dirty blocks: {sum(len(all_mfr_blocks[bk]) for bk in dirty_comps1):,} "
+            f"| singular_price recovered: {recovered_sp:,}"
+        )
+        block_comps_final, _, l5_merges, _ = _run_layers_2_to_5(conn, dirty_comps1, brand_idf, args)
+
+    claimed_ids: set[str] = set()
+    group_rows: list[dict] = []
+    member_updates: list[tuple] = []
+
+    for (mfr_id, _, _), components in block_comps_final.items():
+        for group_row, members in build_group_rows(
+            components, mfr_id, mfr_display_names=mfr_display_names, claimed_ids=claimed_ids
+        ):
+            group_rows.append(group_row)
+            member_updates.extend(members)
+
+    # Reuse existing singleton group_id if another already-grouped unextracted row shares (market, name)
+    existing_singletons: dict[tuple[str | None, str | None], str] = {}
+    if pending_unextracted:
+        pair_markets = list({r["market"] for r in pending_unextracted if r.get("market")})
+        pair_names = list({r["name"] for r in pending_unextracted if r.get("name")})
+        if pair_markets and pair_names:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    SELECT p.market, p.name, p.group_id::text
+                    FROM products p
+                    JOIN groups g ON g.id = p.group_id
+                    WHERE p.features_extracted_at IS NULL
+                      AND p.market = ANY(%s)
+                      AND p.name = ANY(%s)
+                """, (pair_markets, pair_names))
+                for mkt, nm, gid in cur.fetchall():
+                    existing_singletons.setdefault((mkt, nm), gid)
+
+    sing_groups, sing_members = _make_singleton_rows(pending_unextracted, claimed_ids, existing_singletons)
+    group_rows.extend(sing_groups)
+    member_updates.extend(sing_members)
+
+    kept_gids = {row["id"] for row in group_rows}
+    reused_gids = kept_gids & old_gids_touched
+    new_gids = kept_gids - old_gids_touched
+    orphan_candidates = sorted(old_gids_touched - kept_gids)
+
+    elapsed = time.perf_counter() - started
+    print(
+        f"computed in {elapsed:.1f}s | upserting groups: {len(group_rows):,} "
+        f"(reused={len(reused_gids):,}, new={len(new_gids):,}, orphan_check={len(orphan_candidates):,}) "
+        f"| products updated: {len(member_updates):,}"
+    )
+
+    if args.dry_run:
+        print("\nDRY RUN (incremental) - groups/products untouched.")
+        return 0
+
+    with conn.cursor() as write_cur:
+        if group_rows:
+            payload = [tuple(row[col] for col in GROUP_COLUMNS) for row in group_rows]
+            execute_values(write_cur, UPSERT_GROUPS_SQL, payload, page_size=1000)
+        if member_updates:
+            execute_values(write_cur, UPDATE_PRODUCTS_SQL, member_updates, page_size=1000)
+        deleted_orphans = 0
+        if orphan_candidates:
+            write_cur.execute("""
+                DELETE FROM groups g
+                WHERE g.id = ANY(%s::uuid[])
+                  AND NOT EXISTS (SELECT 1 FROM products p WHERE p.group_id = g.id)
+            """, (orphan_candidates,))
+            deleted_orphans = write_cur.rowcount
+    conn.commit()
+    print(f"[incremental saved] upserted={len(group_rows):,}, deleted_orphans={deleted_orphans:,}")
+
+    # Attach Priority-1 Reptil images for any new/unimaged groups that contain a Reptil product
+    if kept_gids and _has_product_images_table(conn):
+        with conn.cursor() as cur:
+            cur.execute("""
+                UPDATE groups AS g
+                SET image_sha256 = r.blob_sha256,
+                    image_source = 'reptil'
+                FROM (
+                    SELECT DISTINCT ON (p.group_id)
+                           p.group_id,
+                           pi.blob_sha256
+                    FROM products p
+                    JOIN product_images pi ON pi.product_id = p.id AND pi.source = 'reptil'
+                    WHERE p.group_id = ANY(%s::uuid[])
+                    ORDER BY p.group_id, (NOT COALESCE(p.in_stock, false)), p.id
+                ) AS r
+                WHERE g.id = r.group_id
+                  AND g.image_source IS DISTINCT FROM 'reptil'
+            """, (sorted(kept_gids),))
+        conn.commit()
+
+    refresh_read_views(conn)
+    return 0
+
+
+def _run_full_rebuild(
+    conn,
+    args,
+    aliases: dict[int, dict[str, str]],
+    mfr_own_tokens: dict[int, set[str]],
+    mfr_display_names: dict[int, str],
+) -> int:
+    """Full rebuild of `groups`, preserving stable UUIDs and re-attaching images from `product_images`."""
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    cur.execute(FEATURE_ROWS_SQL)
+    featured = [dict(row) for row in cur.fetchall()]
+    cur.execute(UNEXTRACTED_SQL)
+    unextracted = [dict(row) for row in cur.fetchall()]
+    cur.close()
+
+    started = time.perf_counter()
+    rows, extra_singletons, recovered_sp = prepare_rows_layer1(featured, aliases, mfr_own_tokens)
+    unextracted.extend(extra_singletons)
+
+    print(
+        f"[FULL REBUILD] featured rows: {len(rows):,} | singleton rows: {len(unextracted):,} | "
+        f"aliases: {sum(len(t) for t in aliases.values()):,} | singular_price recovered: {recovered_sp:,}"
+    )
+
+    blocks1: dict[tuple, list[dict]] = defaultdict(list)
+    for row in rows:
+        blocks1[(row["manufacturer_id"], row["_qty_kind"], row["_base_qty"])].append(row)
+
+    block_comps1: dict[tuple, list[list[dict]]] = {
+        bk: build_components(b_rows) for bk, b_rows in blocks1.items()
+    }
+    brand_idf = compute_brand_idf(block_comps1)
+    block_comps_final, _, l5_merges, _ = _run_layers_2_to_5(conn, block_comps1, brand_idf, args)
+
+    claimed_ids: set[str] = set()
+    all_featured_components: list[list[dict]] = []
+    group_rows: list[dict] = []
+    member_updates: list[tuple] = []
+
+    for (mfr_id, _, _), components in block_comps_final.items():
+        all_featured_components.extend(components)
+        for group_row, members in build_group_rows(
+            components, mfr_id, mfr_display_names=mfr_display_names, claimed_ids=claimed_ids
+        ):
+            group_rows.append(group_row)
+            member_updates.extend(members)
+
+    sing_groups, sing_members = _make_singleton_rows(unextracted, claimed_ids)
+    group_rows.extend(sing_groups)
+    member_updates.extend(sing_members)
 
     elapsed = time.perf_counter() - started
     print(f"computed in {elapsed:.1f}s | total groups: {len(group_rows):,} | products to assign: {len(member_updates):,}")
@@ -570,23 +794,60 @@ def main() -> int:
             print(f"    B [{m['b_mkt']:8s} {m['b_price']}]: {m['b_raw']}")
 
     if args.dry_run:
-        print("\nDRY RUN - groups/products untouched.")
-        conn.close()
+        print("\nDRY RUN (full rebuild) - groups/products untouched.")
         return 0
 
-    print("\nrebuilding groups table...")
+    print("\nrebuilding groups table (preserving existing group images and product_images)...")
+    existing_images: dict[str, tuple[str, str | None]] = {}
+    with conn.cursor() as cur:
+        cur.execute("SELECT id::text, image_sha256, image_source FROM groups WHERE image_sha256 IS NOT NULL")
+        for gid, sha, src in cur.fetchall():
+            existing_images[gid] = (sha, src)
+
     with conn.cursor() as write_cur:
         write_cur.execute("TRUNCATE TABLE groups")
         write_cur.execute("UPDATE products SET group_id = NULL")
-        columns = (
-            "id", "name", "main_category", "sub_category", "manufacturer_id",
-            "product_name", "product_name_sorted", "quantity_value", "quantity_unit",
-            "is_fluid", "variant_key", "clean_name",
-        )
-        payload = [tuple(row[column] for column in columns) for row in group_rows]
+        payload = [tuple(row[column] for column in GROUP_COLUMNS) for row in group_rows]
         execute_values(write_cur, INSERT_GROUPS_SQL, payload, page_size=1000)
         execute_values(write_cur, UPDATE_PRODUCTS_SQL, member_updates, page_size=1000)
+        restored = [
+            (row["id"], existing_images[row["id"]][0], existing_images[row["id"]][1])
+            for row in group_rows
+            if row["id"] in existing_images
+        ]
+        if restored:
+            execute_values(
+                write_cur,
+                """
+                UPDATE groups AS g
+                SET image_sha256 = v.sha,
+                    image_source = v.src
+                FROM (VALUES %s) AS v(id, sha, src)
+                WHERE g.id = v.id::uuid
+                """,
+                restored,
+                page_size=2000,
+            )
     conn.commit()
+    if _has_product_images_table(conn):
+        with conn.cursor() as cur:
+            cur.execute("""
+                UPDATE groups AS g
+                SET image_sha256 = r.blob_sha256,
+                    image_source = 'reptil'
+                FROM (
+                    SELECT DISTINCT ON (p.group_id)
+                           p.group_id,
+                           pi.blob_sha256
+                    FROM products p
+                    JOIN product_images pi ON pi.product_id = p.id AND pi.source = 'reptil'
+                    WHERE p.group_id IS NOT NULL
+                    ORDER BY p.group_id, (NOT COALESCE(p.in_stock, false)), p.id
+                ) AS r
+                WHERE g.id = r.group_id
+                  AND g.image_source IS DISTINCT FROM 'reptil'
+            """)
+        conn.commit()
     refresh_read_views(conn)
 
     with conn.cursor(cursor_factory=RealDictCursor) as check:
@@ -597,8 +858,53 @@ def main() -> int:
                    (SELECT count(*) FROM grouped_products) AS visible
         """)
         print("[saved]", dict(check.fetchone()))
-    conn.close()
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Non-LLM product grouping (Layers 1-5).")
+    parser.add_argument("--dry-run", action="store_true", help="Compute and print, write nothing to groups/products")
+    parser.add_argument("--apply", action="store_true", help="Write grouped results (incremental by default)")
+    parser.add_argument(
+        "--full-rebuild",
+        action="store_true",
+        help="Rebuild all groups from scratch (truncates groups, preserves product_images and re-attaches images)",
+    )
+    parser.add_argument("--sample", type=int, default=6, help="How many sample merges/groups to print")
+    parser.add_argument("--no-embeddings", action="store_true", help="Skip Layer 5 Ollama bge-m3 semantic merge")
+    parser.add_argument("--bge-threshold", type=float, default=DEFAULT_BGE_THRESHOLD, help="Layer 5 cosine threshold (default 0.72)")
+    parser.add_argument("--bge-margin", type=float, default=DEFAULT_BGE_MARGIN, help="Layer 5 MNN margin (default 0.04)")
+    parser.add_argument("--bge-max-price-ratio", type=float, default=DEFAULT_BGE_MAX_PRICE_RATIO, help="Max in-stock price ratio (default 1.8)")
+    parser.add_argument("--warm-cache", action="store_true", help="Persist newly computed bge-m3 embeddings into bge_text_embeddings even on --dry-run")
+    args = parser.parse_args(argv)
+
+    if not args.dry_run and not args.apply:
+        parser.error("choose --dry-run or --apply")
+
+    load_dotenv(find_dotenv())
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, OSError):
+        pass
+
+    conn = connect_to_db()
+    try:
+        aliases = load_name_aliases(conn)
+        mfr_own_tokens, mfr_display_names = load_manufacturer_info(conn)
+
+        force_full = args.full_rebuild
+        if not force_full:
+            with conn.cursor() as cur:
+                cur.execute("SELECT NOT EXISTS (SELECT 1 FROM groups)")
+                if cur.fetchone()[0]:
+                    print("groups table is empty — falling back to full rebuild.")
+                    force_full = True
+
+        if force_full:
+            return _run_full_rebuild(conn, args, aliases, mfr_own_tokens, mfr_display_names)
+        return _run_incremental(conn, args, aliases, mfr_own_tokens, mfr_display_names)
+    finally:
+        conn.close()
 
 
 if __name__ == "__main__":

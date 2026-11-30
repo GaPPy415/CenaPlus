@@ -143,6 +143,7 @@ TOKEN_SYNONYMS = {
     frozenset(("милк", "млеко")),
     frozenset(("концетрат", "концентрат")),
     frozenset(("еурокрем", "крем")),
+    frozenset(("зејтин", "масло")),
 }
 # Canonical key used only for candidate-pair indexing (so single-token synonyms
 # like "еурокрем" and "крем" land in the same bucket before alignment runs).
@@ -150,6 +151,7 @@ SYNONYM_INDEX_CANON: dict[str, str] = {
     "милк": "млеко",
     "концетрат": "концентрат",
     "еурокрем": "крем",
+    "зејтин": "масло",
 }
 BARE_BRAND_SENTINEL = "__bare__"
 
@@ -358,8 +360,14 @@ _SP_PATTERN_B = re.compile(
     r"^\s*(\d+(?:[.,]\d+)?)\s*(кг|kg|гр|г|g|л|l|мл|ml|парче|пар|par|ком|pcs|ед)\.?\s*:?\s*=\s*(\d+(?:[.,]\d+)?)",
     re.IGNORECASE,
 )
+# Zur / Dim format: "17.08 100 ГР", "43.60 100ГР", "9.70 100МЛ"
+_SP_PATTERN_C = re.compile(
+    r"^\s*(\d+(?:[.,]\d+)?)\s+(100\s*)?(кг|kg|гр|г|g|л|l|мл|ml|парче|пар|ком|pcs|ед)\b",
+    re.IGNORECASE,
+)
 _GLUED_CODE_RE = re.compile(r"([А-Яа-яЃѓЅѕЈјЉљЊњЌќЏџA-Za-z]{4,})(\d{5,8})\b")
 _ZUR_BACKTICK_RE = re.compile(r"(?<=[А-Яа-яЃѓЅѕЈјЉљЊњЌќЏџ])`(?=[А-Яа-яЃѓЅѕЈјЉљЊњЌќЏџ])")
+_ZUR_RBRACKET_RE = re.compile(r"(?<=[А-Яа-яЃѓЅѕЈјЉљЊњЌќЏџ])\](?=[А-Яа-яЃѓЅѕЈјЉљЊњЌќЏџ])")
 _ZUR_EDGE_BACKTICK_RE = re.compile(
     r"(?:^|[\s.,/])`([А-Яа-яЃѓЅѕЈјЉљЊњЌќЏџ]{2,})|([А-Яа-яЃѓЅѕЈјЉљЊњЌќЏџ]{2,})`(?:$|[\s.,/])"
 )
@@ -494,6 +502,12 @@ def recover_qty_from_singular_price(price: int | None, singular_price: str | Non
             ref_val = float(m.group(1).replace(",", "."))
             unit_raw = m.group(2).lower()
             unit_price = float(m.group(3).replace(",", "."))
+        else:
+            m = _SP_PATTERN_C.match(s)
+            if m:
+                unit_price = float(m.group(1).replace(",", "."))
+                ref_val = 100.0 if m.group(2) else 1.0
+                unit_raw = m.group(3).lower()
 
     if not unit_price or unit_price <= 0 or not unit_raw:
         return None, None
@@ -574,6 +588,20 @@ def clean_name_tokens(
         for m in re.finditer(r"[А-Яа-яЃѓЅѕЈјЉљЊњЌќЏџ]+`[А-Яа-яЃѓЅѕЈјЉљЊњЌќЏџ]+", raw):
             bad_parts = m.group(0).lower().split("`")
             good_word = normalize_string(m.group(0).replace("`", "ж")) or ""
+            if len(bad_parts) == 2 and good_word:
+                p0 = normalize_string(bad_parts[0]) or ""
+                p1 = normalize_string(bad_parts[1]) or ""
+                toks = key.split()
+                if p0 in toks and p1 in toks:
+                    toks.remove(p0)
+                    toks.remove(p1)
+                    toks.append(good_word)
+                    key = " ".join(toks)
+
+    if "]" in raw and _ZUR_RBRACKET_RE.search(raw):
+        for m in re.finditer(r"[А-Яа-яЃѓЅѕЈјЉљЊњЌќЏџ]+\][А-Яа-яЃѓЅѕЈјЉљЊњЌќЏџ]+", raw):
+            bad_parts = m.group(0).lower().split("]")
+            good_word = normalize_string(m.group(0).replace("]", "ќ")) or ""
             if len(bad_parts) == 2 and good_word:
                 p0 = normalize_string(bad_parts[0]) or ""
                 p1 = normalize_string(bad_parts[1]) or ""

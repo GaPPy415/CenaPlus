@@ -68,22 +68,26 @@ Run everything from the repo root.
     bump either one. Both are naive `timestamp` columns written with Python local time while the DB
     session runs `Etc/UTC`, so never author these from SQL `now()`.
 
-## Pipeline stages are incremental (grouping is a full rebuild)
+## Pipeline stages are incremental
 
 - Scrapers upsert by market and mark unseen names out of stock (`mark_out_of_stock_products_table`).
   An upsert whose rows are unchanged writes nothing at all (see gotcha 11).
 - `categorize_products.py` re-picks rows with `main_category IS NULL`, `confidence IS NULL` or `< 0.5`.
-- `extract_features.py` re-picks rows missing the extracted fields and writes `manufacturer_id`,
-  `product_name_sorted`, `quantity_value/unit`, `is_fluid`. A batch that fails stays unsaved so the
-  next run retries it (no `Разно`/0.0 fallback).
-- `group_products.py` is **not** incremental: it requires `--dry-run` or `--apply`, and `--apply`
-  truncates `groups`, rewrites every `products.group_id`, and seeds singleton groups for rows without
-  extracted features. Grouping runs 5 non-LLM layers: Layer 1 unified `(manufacturer, base_qty)`
-  blocking + `singular_price` qty recovery + raw safety specs + token aliases, Layers 2–4 pure-IR
-  matcher (same-market differentiators, Block-IDF, phonetic/prefix alignment, MNN), and Layer 5
-  optional Ollama `bge-m3` (`bge_text_embeddings` cache, Core Groceries + same `sub_category` only;
-  skips cleanly if Ollama is offline or `--no-embeddings`). Display titles use a 4-tier rule
-  (`reptil` → `bigshop` → synthesized `Brand – Product Size` with Latin units → cleanest raw name).
+- `extract_features.py` re-picks rows missing the extracted fields, writes `manufacturer_id`,
+  `product_name_sorted`, `quantity_value/unit`, `is_fluid`, and resets `group_id = NULL` so incremental
+  grouping picks them up. A batch that fails stays unsaved so the next run retries it (no `Разно`/0.0 fallback).
+- `group_products.py` requires `--dry-run` or `--apply`, and is **incremental by default**: it only
+  re-clusters `(manufacturer_id, qty_kind, base_qty)` blocks containing ungrouped products
+  (`products.group_id IS NULL` or dangling), reuses majority existing `group_id` UUIDs + `image_sha256`,
+  and attaches Reptil images from `product_images`. Pass `--full-rebuild` to rebuild all groups from
+  scratch (keeps `product_images` + `image_blobs` intact, preserves stable UUIDs and existing images).
+  Grouping runs 5 non-LLM layers: Layer 1
+  unified `(manufacturer, base_qty)` blocking + `singular_price` qty recovery + raw safety specs +
+  token aliases, Layers 2–4 pure-IR matcher (same-market differentiators, Block-IDF, phonetic/prefix
+  alignment, MNN), and Layer 5 optional Ollama `bge-m3` (`bge_text_embeddings` cache, Core Groceries +
+  same `sub_category` only; skips cleanly if Ollama is offline or `--no-embeddings`). Display titles
+  use a 4-tier rule (`reptil` → `bigshop` → synthesized `Brand – Product Size` with Latin units →
+  cleanest raw name).
 
 Re-running any stage is safe; running them out of order is not (extraction needs categories, grouping
 needs extraction).

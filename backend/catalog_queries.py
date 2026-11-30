@@ -33,6 +33,19 @@ class SortDir(str, Enum):
     desc = "desc"
 
 
+class ManufacturerSortBy(str, Enum):
+    products = "products"
+    name = "name"
+    markets = "markets"
+
+
+_MANUFACTURER_ORDER_BY_SQL: dict[ManufacturerSortBy, str] = {
+    ManufacturerSortBy.products: "ms.groups DESC, COALESCE(m.display_name, m.canonical_name) ASC",
+    ManufacturerSortBy.name: "COALESCE(m.display_name, m.canonical_name) ASC",
+    ManufacturerSortBy.markets: "ms.markets DESC, ms.groups DESC, COALESCE(m.display_name, m.canonical_name) ASC",
+}
+
+
 _DEFAULT_SORT_DIR: dict[SortBy, SortDir] = {
     SortBy.name: SortDir.asc,
     SortBy.price: SortDir.asc,
@@ -136,6 +149,17 @@ def resolve_search_order_by(
         sort_dir = _DEFAULT_SEARCH_SORT_DIR[sort_by]
 
     return _SEARCH_ORDER_BY_SQL[(sort_by, sort_dir)]
+
+
+def resolve_manufacturer_order_by(sort: ManufacturerSortBy | str | object) -> str:
+    """Resolve `sort` for `/manufacturers` to a static ORDER BY clause."""
+    sort_val = unwrap_param(sort)
+    sort_raw = getattr(sort_val, "value", sort_val)
+    try:
+        sort_by = ManufacturerSortBy(sort_raw) if isinstance(sort_raw, str) else ManufacturerSortBy.products
+    except ValueError:
+        sort_by = ManufacturerSortBy.products
+    return _MANUFACTURER_ORDER_BY_SQL[sort_by]
 
 
 def build_listing_filters(

@@ -9,7 +9,7 @@ import unittest
 
 import numpy as np
 
-from backend.data.grouping_display import build_group_rows, choose_display_name
+from backend.data.grouping_display import build_group_rows, choose_display_name, pick_stable_group_id
 from backend.data.grouping_matcher import merge_bare_brand_clusters, smart_merge_block
 from backend.data.grouping_rules import (
     BARE_BRAND_SENTINEL,
@@ -69,6 +69,9 @@ class Layer1HelpersTests(unittest.TestCase):
         self.assertEqual(recover_qty_from_singular_price(505, "100 ГР: =50.5ДЕН"), (1000.0, "mv"))
         self.assertEqual(recover_qty_from_singular_price(387, "100ml = 387.00 ден."), (100.0, "mv"))
         self.assertEqual(recover_qty_from_singular_price(179, "1 ПАРЧЕ =89.5ДЕН"), (2.0, "pcs"))
+        # Zur/Dim space-separated format ("17.08 100 ГР", "43.60 100ГР")
+        self.assertEqual(recover_qty_from_singular_price(82, "17.08 100 ГР"), (480.0, "mv"))
+        self.assertEqual(recover_qty_from_singular_price(109, "43.60 100ГР"), (250.0, "mv"))
         # Far outside +/-4% of any standard size -> None
         self.assertEqual(recover_qty_from_singular_price(137, "100gr = 100.00 ден."), (None, None))
 
@@ -101,6 +104,26 @@ class Layer1HelpersTests(unittest.TestCase):
             mfr_own_tokens={42: {"бимилк", "битолско"}},
         )
         self.assertEqual(toks3, ["јогурт", "2.8%"])
+
+        # Zur/Dim ]-for-ќ leak ("ШЕ]ЕР") and зејтин<->масло synonym
+        toks4 = clean_name_tokens(
+            "во ер прав ше",
+            "ШЕ]ЕР ВО ПРАВ 250Г КРИСТАЛ",
+            manufacturer_id=279,
+        )
+        self.assertIn("шеќер", toks4)
+        self.assertTrue(tokens_align("зејтин", "масло"))
+
+    def test_pick_stable_group_id_reuses_majority_and_prevents_collisions(self):
+        claimed: set[str] = set()
+        gid1 = pick_stable_group_id(
+            [{"group_id": "aaa"}, {"group_id": "bbb"}, {"group_id": "aaa"}, {"group_id": None}],
+            claimed,
+        )
+        self.assertEqual(gid1, "aaa")
+        gid2 = pick_stable_group_id([{"group_id": "aaa"}], claimed)
+        self.assertNotEqual(gid2, "aaa")
+        self.assertIn(gid2, claimed)
 
     def test_variant_allowlist_keeps_model_codes_drops_erp_codes(self):
         erp_sig = extract_raw_safety_sig("НИВЕА ВОДА 550166")

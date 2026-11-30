@@ -321,6 +321,7 @@ CREATE TABLE IF NOT EXISTS public.product_images (
     source_url   text        NOT NULL,
     product_id   uuid        REFERENCES public.products(id) ON DELETE SET NULL,
     blob_sha256  text        NOT NULL REFERENCES public.image_blobs(sha256),
+    markets      text[],
     created_at   timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT product_images_source_key_uq UNIQUE (source, source_key)
 );

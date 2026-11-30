@@ -775,7 +775,8 @@ def save_features(conn, rows: List[dict]) -> int:
                 product_name_sorted   = v.product_name_sorted,
                 variant_key           = v.variant_key,
                 variant               = v.variant::jsonb,
-                grouping_keys_version = v.grouping_keys_version
+                grouping_keys_version = v.grouping_keys_version,
+                group_id              = NULL
             FROM (VALUES %s) AS v(
                 id, manufacturer_id, product_name, quantity_value, quantity_unit,
                 quantity_raw, is_fluid, metadata, features_confidence, features_version,

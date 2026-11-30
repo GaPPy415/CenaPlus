@@ -254,10 +254,10 @@ const ManufacturerView = () => {
             Страницата бара параметар <code>manufacturer_name</code>.
           </p>
           <Link
-            to="/"
+            to="/manufacturers"
             className="mt-6 inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Кон почетна
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Сите производители
           </Link>
         </div>
       </main>
@@ -308,6 +308,10 @@ const ManufacturerView = () => {
       >
         <Link to="/" className="transition-colors hover:text-foreground hover:underline">
           Дома
+        </Link>
+        <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-60" aria-hidden="true" />
+        <Link to="/manufacturers" className="transition-colors hover:text-foreground hover:underline">
+          Производители
         </Link>
         <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-60" aria-hidden="true" />
         <span className="font-medium text-foreground">{brandLabel}</span>
