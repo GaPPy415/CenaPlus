@@ -27,6 +27,17 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Ignore per-market source freshness markers and scrape every market",
     )
+    parser.add_argument(
+        "--allow-insecure-ssl",
+        nargs="?",
+        const="1",
+        default=None,
+        metavar="MARKETS",
+        help=(
+            "Accept expired/invalid TLS certificates and continue when SSLError is caught "
+            "(omit value for all markets, or pass e.g. stokomak,elida,zito)"
+        ),
+    )
     args = parser.parse_args(argv)
 
     data_dir = Path(__file__).parent.resolve()
@@ -56,6 +67,8 @@ def main(argv: list[str] | None = None) -> int:
             cmd += ["--no-refresh"]
             if args.force_scrape:
                 cmd += ["--force"]
+            if args.allow_insecure_ssl is not None:
+                cmd += ["--allow-insecure-ssl", args.allow_insecure_ssl]
         if script == "group_products.py":
             cmd += ["--apply"]
 

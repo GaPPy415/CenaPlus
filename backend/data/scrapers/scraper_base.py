@@ -33,14 +33,20 @@ from __future__ import annotations
 
 import html
 import os
+import sys
+import threading
 import time
 import uuid
+import warnings
 from abc import ABC, abstractmethod
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Iterable
+from urllib.parse import urlparse
 
 import requests
+from urllib3.exceptions import InsecureRequestWarning
 
 from backend.data.db_utils import (
     connect_to_db,
@@ -49,6 +55,85 @@ from backend.data.db_utils import (
     save_products_to_products_table,
     upsert_scraper_state,
 )
+
+ALLOW_INSECURE_SSL_ENV = "CENAPLUS_ALLOW_INSECURE_SSL"
+_GLOBAL_TRUTHY = {"1", "true", "yes", "all", "*"}
+
+
+def is_insecure_ssl_allowed(market: str, explicit: bool = False) -> bool:
+    """Return True if expired/invalid TLS certs may be bypassed on error for ``market``.
+
+    Enabled when ``explicit`` is True, ``--allow-insecure-ssl`` is passed on the
+    command line, or ``CENAPLUS_ALLOW_INSECURE_SSL`` is set to a global truthy
+    value (``1``/``true``/``yes``/``all``/``*``) or a comma-separated list of
+    market keys containing ``market`` (e.g. ``stokomak,elida,zito``).
+    """
+    if explicit:
+        return True
+    if "--allow-insecure-ssl" in sys.argv[1:]:
+        return True
+    raw = (os.getenv(ALLOW_INSECURE_SSL_ENV) or "").strip()
+    if not raw:
+        return False
+    tokens = {tok.strip().lower() for tok in raw.split(",") if tok.strip()}
+    if tokens & _GLOBAL_TRUTHY:
+        return True
+    return bool(market) and market.strip().lower() in tokens
+
+
+@contextmanager
+def _ssl_fallback_on_error(market: str, enabled: bool):
+    """Attempt verified HTTPS first; only fall back to ``verify=False`` if ``SSLError`` is caught.
+
+    Scoped to the specific hostnames that raise ``requests.exceptions.SSLError``
+    during this scraper's ``run()`` call and restored unconditionally on exit.
+    """
+    if not enabled:
+        yield
+        return
+
+    original_request = requests.Session.request
+    insecure_hosts: set[str] = set()
+    lock = threading.Lock()
+
+    def _patched_request(self, method, url, *args, **kwargs):
+        host = (urlparse(str(url)).hostname or "").lower()
+        explicit_verify = "verify" in kwargs
+
+        if not explicit_verify and host:
+            with lock:
+                already_insecure = host in insecure_hosts
+            if already_insecure:
+                kwargs["verify"] = False
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore", InsecureRequestWarning)
+                    return original_request(self, method, url, *args, **kwargs)
+
+        try:
+            return original_request(self, method, url, *args, **kwargs)
+        except requests.exceptions.SSLError as exc:
+            if explicit_verify:
+                raise
+            with lock:
+                first_time = bool(host) and host not in insecure_hosts
+                if host:
+                    insecure_hosts.add(host)
+            if first_time or not host:
+                print(
+                    f"[{market}] WARNING: SSL certificate error ({exc}) for {host or url}; "
+                    f"accepting risk and continuing with verify=False"
+                )
+            retry_kwargs = dict(kwargs)
+            retry_kwargs["verify"] = False
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", InsecureRequestWarning)
+                return original_request(self, method, url, *args, **retry_kwargs)
+
+    requests.Session.request = _patched_request  # type: ignore[method-assign]
+    try:
+        yield
+    finally:
+        requests.Session.request = original_request  # type: ignore[method-assign]
 
 
 @dataclass(slots=True)
@@ -109,6 +194,12 @@ class MarketScraper(ABC):
     probe_headers: dict[str, str] = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) CenaPlus/1.0"
     }
+
+    #: Opt-in per-scraper flag to accept expired/invalid TLS certificates when
+    #: ``requests.exceptions.SSLError`` is caught. Defaults to ``False`` (strict
+    #: verification). Prefer passing ``--allow-insecure-ssl`` or setting
+    #: ``CENAPLUS_ALLOW_INSECURE_SSL=stokomak,elida,zito`` at runtime.
+    allow_insecure_ssl: bool = False
 
     @abstractmethod
     def fetch(self) -> Iterable[ScrapedProduct]:
@@ -205,6 +296,13 @@ class MarketScraper(ABC):
                     )
                     return False
             return True
+        except requests.exceptions.SSLError as exc:
+            print(
+                f"[{self.market}] SSL certificate error ({exc}) at {url}; skipping scrape "
+                f"(pass --allow-insecure-ssl or set {ALLOW_INSECURE_SSL_ENV}=1 "
+                f"or {ALLOW_INSECURE_SSL_ENV}={self.market} to accept risk and continue)"
+            )
+            return False
         except requests.RequestException as exc:
             print(f"[{self.market}] site unreachable ({exc}) at {url}; skipping scrape")
             return False
@@ -225,37 +323,41 @@ class MarketScraper(ABC):
             print(f"[{self.market}] freshness check failed ({exc}); scraping normally")
             return None
 
-    def run(self, *, force: bool = False) -> int:
+    def run(self, *, force: bool = False, allow_insecure_ssl: bool = False) -> int:
         """Execute the market's strategy and persist the result. 0 = success."""
         if not self.market:
             raise ValueError(f"{type(self).__name__}.market is not set")
         start = time.time()
         force = force or os.getenv("CENAPLUS_FORCE_SCRAPE") == "1"
+        insecure_ssl = is_insecure_ssl_allowed(
+            self.market, explicit=allow_insecure_ssl or self.allow_insecure_ssl
+        )
 
-        if not self.check_reachable():
-            return 1
+        with _ssl_fallback_on_error(self.market, insecure_ssl):
+            if not self.check_reachable():
+                return 1
 
-        source_marker = self._safe_get_source_marker()
-        if source_marker and not force:
-            check_conn = connect_to_db()
-            try:
-                state = get_scraper_state(check_conn, self.market)
-            finally:
-                if not check_conn.closed:
-                    check_conn.close()
-            if state and state.get("last_source_marker") == source_marker:
+            source_marker = self._safe_get_source_marker()
+            if source_marker and not force:
+                check_conn = connect_to_db()
+                try:
+                    state = get_scraper_state(check_conn, self.market)
+                finally:
+                    if not check_conn.closed:
+                        check_conn.close()
+                if state and state.get("last_source_marker") == source_marker:
+                    print(
+                        f"[{self.market}] unchanged (source marker: {source_marker}); "
+                        f"skipping scrape"
+                    )
+                    return 0
                 print(
-                    f"[{self.market}] unchanged (source marker: {source_marker}); "
-                    f"skipping scrape"
+                    f"[{self.market}] update detected "
+                    f"(source marker: {source_marker}, previous: {state.get('last_source_marker') if state else None})"
                 )
-                return 0
-            print(
-                f"[{self.market}] update detected "
-                f"(source marker: {source_marker}, previous: {state.get('last_source_marker') if state else None})"
-            )
 
-        print(f"[{self.market}] scraping")
-        products = self.collect()
+            print(f"[{self.market}] scraping")
+            products = self.collect()
 
         if not products:
             message = f"[{self.market}] scrape returned no products"

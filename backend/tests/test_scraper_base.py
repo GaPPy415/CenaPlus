@@ -5,6 +5,8 @@ Run from the repo root::
     python -m unittest discover -s backend/tests -t .
 """
 
+import os
+import sys
 import tempfile
 import unittest
 from datetime import datetime
@@ -14,7 +16,12 @@ from unittest.mock import MagicMock, patch
 import requests
 
 from backend.data.run_scrapers import run_script
-from backend.data.scrapers.scraper_base import MarketScraper, ScrapedProduct
+from backend.data.scrapers.scraper_base import (
+    ALLOW_INSECURE_SSL_ENV,
+    MarketScraper,
+    ScrapedProduct,
+    is_insecure_ssl_allowed,
+)
 
 
 class _FakeScraper(MarketScraper):
@@ -187,6 +194,111 @@ class ReachabilityAndWatchdogTests(unittest.TestCase):
             result = run_script(script, tmp_path / "logs", stream=False, timeout_seconds=1)
             self.assertEqual(result["status"], "timeout")
             self.assertEqual(result["exit_code"], 124)
+
+
+class InsecureSSLFallbackTests(unittest.TestCase):
+    def test_is_insecure_ssl_allowed_env_and_cli_modes(self):
+        with patch.dict(os.environ, {}, clear=False), patch.object(sys, "argv", ["prog"]):
+            os.environ.pop(ALLOW_INSECURE_SSL_ENV, None)
+            self.assertFalse(is_insecure_ssl_allowed("stokomak"))
+            self.assertTrue(is_insecure_ssl_allowed("stokomak", explicit=True))
+
+            os.environ[ALLOW_INSECURE_SSL_ENV] = "stokomak, elida , ZITO"
+            self.assertTrue(is_insecure_ssl_allowed("stokomak"))
+            self.assertTrue(is_insecure_ssl_allowed("elida"))
+            self.assertTrue(is_insecure_ssl_allowed("zito"))
+            self.assertFalse(is_insecure_ssl_allowed("vero"))
+
+            os.environ[ALLOW_INSECURE_SSL_ENV] = "1"
+            self.assertTrue(is_insecure_ssl_allowed("vero"))
+
+        with patch.dict(os.environ, {}, clear=False), patch.object(
+            sys, "argv", ["Stokomak_scraper.py", "--allow-insecure-ssl"]
+        ):
+            os.environ.pop(ALLOW_INSECURE_SSL_ENV, None)
+            self.assertTrue(is_insecure_ssl_allowed("stokomak"))
+
+    def test_ssl_error_skips_scrape_by_default(self):
+        fetch_called = False
+
+        class ExpiredCertScraper(MarketScraper):
+            market = "stokomak"
+            probe_url = "https://expired.example.invalid/"
+
+            def fetch(self):
+                nonlocal fetch_called
+                fetch_called = True
+                return [ScrapedProduct(name="X", price=10)]
+
+        with patch.dict(os.environ, {}, clear=False), patch.object(sys, "argv", ["prog"]):
+            os.environ.pop(ALLOW_INSECURE_SSL_ENV, None)
+            with patch(
+                "backend.data.scrapers.scraper_base.requests.get",
+                side_effect=requests.exceptions.SSLError("certificate has expired"),
+            ):
+                self.assertEqual(ExpiredCertScraper().run(), 1)
+        self.assertFalse(fetch_called)
+
+    def test_ssl_error_retries_with_verify_false_only_when_opted_in(self):
+        calls = []
+        session = requests.Session()
+
+        def fake_request(self_sess, method, url, *args, **kwargs):
+            verify = kwargs.get("verify", True)
+            calls.append((url, verify))
+            if "expired.example.invalid" in url and verify is not False:
+                raise requests.exceptions.SSLError("certificate has expired")
+            resp = MagicMock()
+            resp.status_code = 200
+            resp.__enter__.return_value = resp
+            return resp
+
+        class OptInScraper(MarketScraper):
+            market = "stokomak"
+            probe_url = "https://expired.example.invalid/"
+            abort_on_empty = True
+
+            def fetch(self):
+                # Subsequent request to same host uses cached verify=False without retrying
+                session.get("https://expired.example.invalid/?page=1")
+                # Unrelated host still uses verified HTTPS!
+                session.get("https://healthy.example.invalid/")
+                return []  # abort before DB write
+
+        original_request = requests.Session.request
+        with patch.object(requests.Session, "request", fake_request):
+            # Returns 1 because fetch returned [], proving probe + fetch both ran cleanly
+            self.assertEqual(OptInScraper().run(allow_insecure_ssl=True), 1)
+        # Ensure requests.Session.request was restored cleanly after run()
+        self.assertIs(requests.Session.request, original_request)
+
+        self.assertEqual(
+            calls,
+            [
+                ("https://expired.example.invalid/", True),       # verified probe attempted first
+                ("https://expired.example.invalid/", False),      # fallback retry on SSLError
+                ("https://expired.example.invalid/?page=1", False),  # cached host skips failed handshake
+                ("https://healthy.example.invalid/", True),       # other hosts stay strictly verified
+            ],
+        )
+
+    def test_run_script_forwards_allow_insecure_ssl_env(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            script = tmp_path / "env_scraper.py"
+            script.write_text(
+                "import os, sys\n"
+                "val = os.getenv('CENAPLUS_ALLOW_INSECURE_SSL')\n"
+                "sys.exit(0 if val == 'stokomak,elida,zito' else 1)\n",
+                encoding="utf-8",
+            )
+            result = run_script(
+                script,
+                tmp_path / "logs",
+                stream=False,
+                allow_insecure_ssl="stokomak,elida,zito",
+            )
+            self.assertEqual(result["status"], "passed")
 
 
 if __name__ == "__main__":

@@ -30,6 +30,7 @@ def run_script(
     stream: bool = True,
     force: bool = False,
     timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
+    allow_insecure_ssl: str | None = None,
 ) -> Dict[str, Any]:
     start = time.perf_counter()
     log_path = logs_dir / f"{script_path.stem}-{timestamp()}.log"
@@ -65,6 +66,8 @@ def run_script(
         env["CENAPLUS_SKIP_VIEW_REFRESH"] = "1"
         if force:
             env["CENAPLUS_FORCE_SCRAPE"] = "1"
+        if allow_insecure_ssl is not None:
+            env["CENAPLUS_ALLOW_INSECURE_SSL"] = allow_insecure_ssl
 
         timed_out = threading.Event()
         timer: threading.Timer | None = None
@@ -134,6 +137,7 @@ def run_parallel(
     max_workers: int,
     force: bool = False,
     timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
+    allow_insecure_ssl: str | None = None,
 ) -> List[Dict[str, Any]]:
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -141,7 +145,14 @@ def run_parallel(
     print(f"Running {len(scripts)} scripts in parallel with {max_workers} workers...")
 
     def _runner(p: Path) -> Dict[str, Any]:
-        return run_script(p, logs_dir, stream=False, force=force, timeout_seconds=timeout_seconds)
+        return run_script(
+            p,
+            logs_dir,
+            stream=False,
+            force=force,
+            timeout_seconds=timeout_seconds,
+            allow_insecure_ssl=allow_insecure_ssl,
+        )
 
     with ThreadPoolExecutor(max_workers=max_workers) as ex:
         fut_to_script = {ex.submit(_runner, p): p for p in scripts}
@@ -174,6 +185,17 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true", help="List scripts without executing")
     parser.add_argument("--no-refresh", action="store_true", help="Skip refreshing API materialized views after scraping")
     parser.add_argument("--force", action="store_true", help="Ignore source freshness markers and scrape every market")
+    parser.add_argument(
+        "--allow-insecure-ssl",
+        nargs="?",
+        const="1",
+        default=None,
+        metavar="MARKETS",
+        help=(
+            "Accept expired/invalid TLS certificates and continue when SSLError is caught. "
+            "Pass without a value for all markets, or a comma-separated list (e.g. stokomak,elida,zito)."
+        ),
+    )
     parser.add_argument(
         "--timeout",
         type=int,
@@ -211,6 +233,7 @@ def main() -> int:
             max_workers=args.parallel,
             force=args.force,
             timeout_seconds=args.timeout,
+            allow_insecure_ssl=args.allow_insecure_ssl,
         )
     else:
         print("Running sequentially...")
@@ -221,6 +244,7 @@ def main() -> int:
                 stream=True,
                 force=args.force,
                 timeout_seconds=args.timeout,
+                allow_insecure_ssl=args.allow_insecure_ssl,
             )
             summary.append(res)
             print(f"--> {p.name}: {res['status']} in {res['duration_seconds']}s (log: {res['log_file']})")

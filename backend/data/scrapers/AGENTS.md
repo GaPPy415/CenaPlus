@@ -146,6 +146,7 @@ python -m backend.data.run_scrapers              # Sequential
 python -m backend.data.run_scrapers --parallel 3 # Parallel (3 workers)
 python -m backend.data.run_scrapers --dry-run    # List only
 python -m backend.data.run_scrapers --force      # Ignore scraper_state freshness markers
+python -m backend.data.run_scrapers --allow-insecure-ssl [stokomak,elida,zito]  # Retry with verify=False on SSLError
 python -m backend.data.run_scrapers --no-refresh # Skip materialized view refresh at end
 ```
 
