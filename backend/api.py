@@ -29,6 +29,7 @@ from backend.catalog_queries import (
 )
 from backend.data.constants import CATEGORIES
 from backend.data.text_utils import normalize_string, to_search_latin
+from backend.price_history import get_group_price_history
 from backend.search_service import (
     SEARCH_WORD_SIMILARITY_THRESHOLD,
     run_product_search,
@@ -468,6 +469,30 @@ def get_product_detail(g_id: str = Query(..., description="Group id (uuid)")):
         "offers": offers,
         "stats": stats,
     }
+
+
+@app.get("/product/history")
+def get_product_history(
+    g_id: str = Query(..., description="Group id (uuid)"),
+    days: int | None = Query(90, ge=0, le=3650, description="Lookback window in days (0 for all-time)"),
+):
+    """Per-market historical price series for one grouped product."""
+    raw_g_id = unwrap_param(g_id)
+    try:
+        group_id = str(uuid_lib.UUID(raw_g_id))
+    except (ValueError, AttributeError, TypeError):
+        raise HTTPException(400, "Invalid group id")
+
+    raw_days = unwrap_param(days)
+    days_value: int | None = None if raw_days is None else int(raw_days)
+    if days_value is not None and (days_value < 0 or days_value > 3650):
+        raise HTTPException(422, "days must be between 0 and 3650")
+
+    with get_cursor() as cur:
+        history = get_group_price_history(cur, group_id=group_id, days=days_value)
+    if history is None:
+        raise HTTPException(404, "Product not found")
+    return history
 
 
 def _list_category_products(

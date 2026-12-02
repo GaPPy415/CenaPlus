@@ -19,6 +19,7 @@ Data pipeline orchestration for CenaPlus: scrape → categorize → extract feat
 | `run_pipeline.py` | Full pipeline runner: `run_scrapers.py --parallel <N> --no-refresh` → `categorize_products.py` → `extract_features.py` → `group_products.py --apply` sequentially as subprocesses; continues past partial scraper failures (`exit 3`), stops on any other failure |
 | `scrapers/` | `scraper_base.py` (`ScrapedProduct` + `MarketScraper`), shared platform bases (`proverkanaceni_platform.py`, `zur_platform.py`, `woocommerce_platform.py`), and 12 market scrapers |
 | `tools/grouping_keys.py` | Maintenance CLI to derive/recompute `product_name_key`, `product_name_sorted`, `variant_key`, `variant` |
+| `tools/init_price_history.py` | Maintenance CLI (`--dry-run` default, `--apply`) to roll out `public.product_price_history` + trigger and run idempotent Day-0 baseline backfill |
 | `tools/manufacturer_merges.py` | Maintenance CLI (`propose`, `--csv`, `--apply`, `--pair`) writing `manufacturers.merged_into` |
 | `tools/product_name_aliases.py` | Maintenance CLI (`--all`, `--report`, `--csv`, `--apply`) for `product_name_token_aliases` |
 | `tools/refresh_views.py` | Maintenance CLI to manually run `refresh_read_views()` (`grouped_products`, `manufacturer_stats`, `category_stats`) |
@@ -33,6 +34,16 @@ Data pipeline orchestration for CenaPlus: scrape → categorize → extract feat
 - Unchanged re-scrapes write **nothing** (`ON CONFLICT ... WHERE row IS DISTINCT FROM excluded`).
 - Pipeline stages must not touch `etl_loadtime` or `last_updated`. Both are naive `timestamp`
   columns holding Python local time while the DB runs `Etc/UTC` — never author from SQL `now()`.
+
+### Price history
+- `public.product_price_history` stores change-only daily snapshots (`product_id`, `recorded_date`,
+  `price`, `regular_price`, `in_stock`) populated automatically by the `products_record_price_history_trg`
+  `AFTER INSERT OR UPDATE` trigger on `products` (using `NEW.last_updated::date`; same-day updates
+  upsert via `ON CONFLICT`). Unchanged re-scrapes, non-price updates, and `NEW.price IS NULL` write nothing.
+- Roll out to an existing DB with `python -m backend.data.tools.init_price_history --dry-run` / `--apply`
+  (idempotent DDL + Day-0 backfill).
+- Queried per-market (never collapsed to a group average) by `backend/price_history.py` and exposed at
+  `GET /product/history?g_id=&days=` (`days=90` default with carry-forward anchor; `days=0` for all-time).
 
 ### Rate Limiting (MANDATORY for Gemini)
 - **ALL Gemini API calls** must go through `get_rate_limiter(...)` + `call_with_retries(...)`.
@@ -61,6 +72,7 @@ python -m backend.data.group_products --apply
 
 # Maintenance tools
 python -m backend.data.tools.grouping_keys --dry-run
+python -m backend.data.tools.init_price_history --dry-run [--apply]
 python -m backend.data.tools.manufacturer_merges --help
 python -m backend.data.tools.product_name_aliases --all --apply
 python -m backend.data.tools.refresh_views

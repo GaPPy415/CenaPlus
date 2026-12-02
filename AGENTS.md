@@ -36,9 +36,9 @@ Run everything from the repo root.
    siblings unqualified (`from kam_pdf_utils import ...`) and project code absolutely.
 3. **The DB schema lives in `init/00_schema.sql`** — one idempotent file that creates the
    extensions (`uuid-ossp`, `vector`, `pg_trgm`), tables (`manufacturers`, `manufacturer_aliases`,
-   `products`, `groups`, `product_name_token_aliases`, `bge_text_embeddings`, `scraper_state`),
-   constraints, indexes, the timestamp trigger, and the materialized read-model views
-   (`grouped_products`, `manufacturer_stats`, `category_stats`). It is a *fresh-database bootstrap*:
+   `products`, `groups`, `product_price_history`, `product_name_token_aliases`, `bge_text_embeddings`,
+   `scraper_state`), constraints, indexes, the timestamp & price-history triggers, and the materialized
+   read-model views (`grouped_products`, `manufacturer_stats`, `category_stats`). It is a *fresh-database bootstrap*:
    apply schema changes to a live DB with explicit statements, then fold them back into that file.
    Scrapers and `group_products.py --apply` auto-refresh the materialized views via
    `refresh_read_views()` (`REFRESH MATERIALIZED VIEW CONCURRENTLY`); for manual DB edits run
@@ -97,9 +97,10 @@ needs extraction).
 | Path | Owns |
 | ---- | ---- |
 | `shared/categories.json` | **Single source of truth** for the taxonomy (21 main, 120 sub) |
-| `backend/api.py` | FastAPI: `/health`, `/categories`, `/search` (pg_trgm fuzzy), `/product?g_id=` (detail), `/manufacturer?manufacturer_name=` (all groups by brand), `/{main}`, `/{main}/{sub}` |
+| `backend/api.py` | FastAPI: `/health`, `/categories`, `/search` (pg_trgm fuzzy), `/product?g_id=` (detail), `/product/history?g_id=&days=` (per-market price history), `/manufacturer?manufacturer_name=` (all groups by brand), `/{main}`, `/{main}/{sub}` |
+| `backend/price_history.py` | Per-market change-only price-history query service over `product_price_history` backing `GET /product/history` (windowed with carry-forward anchor + all-time) |
 | `backend/data/` | Pipeline stages (`run_pipeline`, `run_scrapers`, `categorize_products`, `extract_features`, `group_products`), `grouping_rules.py`, `local_embeddings.py`, `db_utils.py`, `text_utils.py`, `constants.py`, `RateLimiter.py` |
-| `backend/data/tools/` | Manual maintenance CLIs: `grouping_keys.py`, `manufacturer_merges.py`, `product_name_aliases.py`, `refresh_views.py` |
+| `backend/data/tools/` | Manual maintenance CLIs: `grouping_keys.py`, `init_price_history.py`, `manufacturer_merges.py`, `product_name_aliases.py`, `refresh_views.py` |
 | `backend/data/scrapers/` | One `{Market}_scraper.py` per market (all subclass `scraper_base.MarketScraper`), auto-discovered by `run_scrapers.py` |
 | `backend/tests/` | stdlib `unittest` suite; no `__init__.py`, so run module paths |
 | `backend/data/logs/` | Per-scraper logs + `run_summary-*.json` (untracked; `*.log` is git-ignored) |
