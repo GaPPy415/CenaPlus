@@ -266,3 +266,55 @@ export async function fetchProductDetail(groupId: string): Promise<ProductDetail
   return res.json();
 }
 
+
+export interface PriceHistoryPoint {
+  date: string;
+  price: number;
+  regular_price: number | null;
+  in_stock: boolean;
+}
+
+export interface PriceHistorySeries {
+  product_id: string;
+  market: string;
+  name: string;
+  current_price: number | null;
+  current_regular_price: number | null;
+  in_stock: boolean | null;
+  min_price: number | null;
+  max_price: number | null;
+  points: PriceHistoryPoint[];
+}
+
+export interface PriceHistorySummary {
+  min_price: number | null;
+  min_price_market: string | null;
+  min_price_date: string | null;
+  max_price: number | null;
+  max_price_market: string | null;
+  max_price_date: string | null;
+  first_date: string | null;
+  last_date: string | null;
+  changes_count: number;
+}
+
+export interface ProductPriceHistory {
+  group_id: string;
+  days: number | null;
+  window_start: string | null;
+  window_end: string;
+  summary: PriceHistorySummary;
+  series: PriceHistorySeries[];
+}
+
+/** `days = 0` requests the all-time history. */
+export async function fetchProductHistory(
+  groupId: string,
+  days = 90
+): Promise<ProductPriceHistory> {
+  const url = `${API_BASE}/product/history?g_id=${encodeURIComponent(groupId)}&days=${days}`;
+  const res = await fetch(url);
+  if (res.status === 404) throw new Error("Product not found");
+  if (!res.ok) throw new Error(`Failed to fetch price history: ${res.status}`);
+  return res.json();
+}

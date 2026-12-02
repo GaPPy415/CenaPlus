@@ -9,6 +9,7 @@ import {
   ChevronRight,
   ExternalLink,
   ImageOff,
+  LineChart,
   Link2,
   Minus,
   Percent,
@@ -19,6 +20,7 @@ import {
   TrendingDown,
 } from "lucide-react";
 
+import PriceHistorySection from "@/components/PriceHistorySection";
 import { useCart } from "@/context/CartContext";
 import { fetchProductDetail, type ProductOffer } from "@/lib/api";
 import { MARKET_INFO } from "@/lib/categories";
@@ -576,6 +578,14 @@ const ProductDetail = () => {
           <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Назад кон {group.sub_category}
         </Link>
 
+        <div className="flex flex-wrap items-center gap-2">
+        <a
+          href="#price-history"
+          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <LineChart className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+          <span>Историја на цени</span>
+        </a>
         <button
           type="button"
           onClick={handleCopyLink}
@@ -598,6 +608,7 @@ const ProductDetail = () => {
             </>
           )}
         </button>
+        </div>
       </div>
 
       {/* Flagship Hero Split Card */}
@@ -817,6 +828,9 @@ const ProductDetail = () => {
           </p>
         )}
       </section>
+
+      {/* Price history (lazy-fetched when scrolled near) */}
+      <PriceHistorySection groupId={group.group_id} />
 
       {/* Out-of-stock offers */}
       {unavailable.length > 0 && (
