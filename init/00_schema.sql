@@ -183,6 +183,61 @@ CREATE TRIGGER products_set_timestamps_trg
     EXECUTE FUNCTION public.products_set_timestamps();
 
 -- ---------------------------------------------------------------------------
+-- Historical price & availability log (change-only, one row per product/day)
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.product_price_history (
+    product_id    uuid    NOT NULL REFERENCES public.products(id) ON DELETE CASCADE,
+    recorded_date date    NOT NULL,
+    price         integer NOT NULL,
+    regular_price integer,
+    in_stock      boolean NOT NULL DEFAULT true,
+    CONSTRAINT product_price_history_pkey PRIMARY KEY (product_id, recorded_date),
+    CONSTRAINT product_price_history_regular_price_chk
+        CHECK (regular_price IS NULL OR regular_price > price)
+);
+
+CREATE OR REPLACE FUNCTION public.products_record_price_history() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.price IS NULL THEN
+        RETURN NEW;
+    END IF;
+
+    IF TG_OP = 'UPDATE' THEN
+        IF (OLD.price, OLD.regular_price, OLD.in_stock)
+           IS NOT DISTINCT FROM
+           (NEW.price, NEW.regular_price, NEW.in_stock)
+        THEN
+            RETURN NEW;
+        END IF;
+    END IF;
+
+    INSERT INTO public.product_price_history (
+        product_id, recorded_date, price, regular_price, in_stock
+    )
+    VALUES (
+        NEW.id,
+        NEW.last_updated::date,
+        NEW.price,
+        NEW.regular_price,
+        COALESCE(NEW.in_stock, true)
+    )
+    ON CONFLICT (product_id, recorded_date) DO UPDATE SET
+        price = EXCLUDED.price,
+        regular_price = EXCLUDED.regular_price,
+        in_stock = EXCLUDED.in_stock;
+
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS products_record_price_history_trg ON public.products;
+CREATE TRIGGER products_record_price_history_trg
+    AFTER INSERT OR UPDATE OF price, regular_price, in_stock ON public.products
+    FOR EACH ROW
+    EXECUTE FUNCTION public.products_record_price_history();
+
+-- ---------------------------------------------------------------------------
 -- Indexes
 -- ---------------------------------------------------------------------------
 CREATE INDEX IF NOT EXISTS idx_products_name
@@ -551,6 +606,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_category_stats_main_category
     ON public.category_stats USING btree (main_category);
 
 ANALYZE public.products;
+ANALYZE public.product_price_history;
 ANALYZE public.groups;
 ANALYZE public.grouped_products;
 ANALYZE public.manufacturer_stats;
