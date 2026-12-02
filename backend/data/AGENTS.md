@@ -18,6 +18,7 @@ Data pipeline orchestration for CenaPlus: scrape → categorize → extract feat
 | `run_scrapers.py` | Orchestrator: auto-discovers `*_scraper.py` files, runs sequential or parallel (ThreadPoolExecutor), writes JSON run summaries to `logs/` |
 | `run_pipeline.py` | Full pipeline runner: `run_scrapers.py --parallel <N> --no-refresh` → `categorize_products.py` → `extract_features.py` → `group_products.py --apply` sequentially as subprocesses; continues past partial scraper failures (`exit 3`), stops on any other failure |
 | `scrapers/` | `scraper_base.py` (`ScrapedProduct` + `MarketScraper`), shared platform bases (`proverkanaceni_platform.py`, `zur_platform.py`, `woocommerce_platform.py`), and 12 market scrapers |
+| `tools/fetch_spar_images.py` | Maintenance CLI (`--dry-run` default, `--apply`) fetching SPAR/DESPAR product images from Hillcrest Kwikspar (priority 1) and OpenFoodFacts (fallback) into `image_blobs` + `product_images` + `groups` |
 | `tools/grouping_keys.py` | Maintenance CLI to derive/recompute `product_name_key`, `product_name_sorted`, `variant_key`, `variant` |
 | `tools/init_price_history.py` | Maintenance CLI (`--dry-run` default, `--apply`) to roll out `public.product_price_history` + trigger and run idempotent Day-0 baseline backfill |
 | `tools/manufacturer_merges.py` | Maintenance CLI (`propose`, `--csv`, `--apply`, `--pair`) writing `manufacturers.merged_into` |
@@ -71,6 +72,7 @@ python -m backend.data.group_products --dry-run [--no-embeddings] [--warm-cache]
 python -m backend.data.group_products --apply
 
 # Maintenance tools
+python -m backend.data.tools.fetch_spar_images --dry-run [--apply]
 python -m backend.data.tools.grouping_keys --dry-run
 python -m backend.data.tools.init_price_history --dry-run [--apply]
 python -m backend.data.tools.manufacturer_merges --help

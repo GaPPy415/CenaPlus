@@ -444,6 +444,62 @@ def _has_product_images_table(conn) -> bool:
         return cur.fetchone()[0] is not None
 
 
+def _attach_product_images(conn, group_ids: list[str] | None = None) -> None:
+    """Attach `product_images` blobs to groups (Priority 1: Reptil; fallback: Hillcrest/OFF)."""
+    if not _has_product_images_table(conn):
+        return
+    scope_clause = "WHERE p.group_id = ANY(%s::uuid[])" if group_ids is not None else "WHERE p.group_id IS NOT NULL"
+    params = (group_ids,) if group_ids is not None else ()
+    with conn.cursor() as cur:
+        # Priority 1: Reptil product images always win
+        cur.execute(
+            f"""
+            UPDATE groups AS g
+            SET image_sha256 = r.blob_sha256,
+                image_source = 'reptil'
+            FROM (
+                SELECT DISTINCT ON (p.group_id)
+                       p.group_id,
+                       pi.blob_sha256
+                FROM products p
+                JOIN product_images pi ON pi.product_id = p.id AND pi.source = 'reptil'
+                {scope_clause}
+                ORDER BY p.group_id, (NOT COALESCE(p.in_stock, false)), p.id
+            ) AS r
+            WHERE g.id = r.group_id
+              AND g.image_source IS DISTINCT FROM 'reptil'
+            """,
+            params,
+        )
+        # Fallback for unimaged groups: SPAR catalog images (Hillcrest Kwikspar before OpenFoodFacts)
+        cur.execute(
+            f"""
+            UPDATE groups AS g
+            SET image_sha256 = s.blob_sha256,
+                image_source = s.source
+            FROM (
+                SELECT DISTINCT ON (p.group_id)
+                       p.group_id,
+                       pi.blob_sha256,
+                       pi.source
+                FROM products p
+                JOIN product_images pi
+                  ON pi.product_id = p.id
+                 AND pi.source IN ('hillcrest_spar', 'openfoodfacts')
+                {scope_clause}
+                ORDER BY p.group_id,
+                         CASE pi.source WHEN 'hillcrest_spar' THEN 0 ELSE 1 END,
+                         (NOT COALESCE(p.in_stock, false)),
+                         p.id
+            ) AS s
+            WHERE g.id = s.group_id
+              AND g.image_sha256 IS NULL
+            """,
+            params,
+        )
+    conn.commit()
+
+
 def _run_layers_2_to_5(
     conn,
     block_comps1: dict[tuple, list[list[dict]]],
@@ -705,26 +761,9 @@ def _run_incremental(
     conn.commit()
     print(f"[incremental saved] upserted={len(group_rows):,}, deleted_orphans={deleted_orphans:,}")
 
-    # Attach Priority-1 Reptil images for any new/unimaged groups that contain a Reptil product
-    if kept_gids and _has_product_images_table(conn):
-        with conn.cursor() as cur:
-            cur.execute("""
-                UPDATE groups AS g
-                SET image_sha256 = r.blob_sha256,
-                    image_source = 'reptil'
-                FROM (
-                    SELECT DISTINCT ON (p.group_id)
-                           p.group_id,
-                           pi.blob_sha256
-                    FROM products p
-                    JOIN product_images pi ON pi.product_id = p.id AND pi.source = 'reptil'
-                    WHERE p.group_id = ANY(%s::uuid[])
-                    ORDER BY p.group_id, (NOT COALESCE(p.in_stock, false)), p.id
-                ) AS r
-                WHERE g.id = r.group_id
-                  AND g.image_source IS DISTINCT FROM 'reptil'
-            """, (sorted(kept_gids),))
-        conn.commit()
+    # Attach Priority-1 Reptil images + fallback SPAR catalog images for kept groups
+    if kept_gids:
+        _attach_product_images(conn, sorted(kept_gids))
 
     refresh_read_views(conn)
     return 0
@@ -829,25 +868,7 @@ def _run_full_rebuild(
                 page_size=2000,
             )
     conn.commit()
-    if _has_product_images_table(conn):
-        with conn.cursor() as cur:
-            cur.execute("""
-                UPDATE groups AS g
-                SET image_sha256 = r.blob_sha256,
-                    image_source = 'reptil'
-                FROM (
-                    SELECT DISTINCT ON (p.group_id)
-                           p.group_id,
-                           pi.blob_sha256
-                    FROM products p
-                    JOIN product_images pi ON pi.product_id = p.id AND pi.source = 'reptil'
-                    WHERE p.group_id IS NOT NULL
-                    ORDER BY p.group_id, (NOT COALESCE(p.in_stock, false)), p.id
-                ) AS r
-                WHERE g.id = r.group_id
-                  AND g.image_source IS DISTINCT FROM 'reptil'
-            """)
-        conn.commit()
+    _attach_product_images(conn)
     refresh_read_views(conn)
 
     with conn.cursor(cursor_factory=RealDictCursor) as check:
