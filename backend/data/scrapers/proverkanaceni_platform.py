@@ -23,11 +23,30 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests
 from bs4 import BeautifulSoup
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 from backend.data.scrapers.scraper_base import MarketScraper, ScrapedProduct
 
+REQUEST_RETRIES = 3
+POOL_SIZE = 20
+
 SESSION = requests.Session()
 SESSION.headers.update({"User-Agent": "Mozilla/5.0"})
+_ADAPTER = HTTPAdapter(
+    pool_connections=POOL_SIZE,
+    pool_maxsize=POOL_SIZE,
+    max_retries=Retry(
+        total=REQUEST_RETRIES,
+        connect=REQUEST_RETRIES,
+        read=REQUEST_RETRIES,
+        status=REQUEST_RETRIES,
+        status_forcelist=(429, 500, 502, 503, 504),
+        backoff_factor=0,
+    ),
+)
+SESSION.mount("https://", _ADAPTER)
+SESSION.mount("http://", _ADAPTER)
 
 #: The table is capped at 100 rows per request, regardless of `perPage`.
 PAGE_SIZE = 100
@@ -97,8 +116,8 @@ class ProverkanaceniScraper(MarketScraper):
     #: Site root, e.g. "https://zito.proverkanaceni.mk/".
     base_url: str = ""
     #: Stores scraped concurrently (each store also threads its pages).
-    market_workers: int = 8
-    page_workers: int = 8
+    market_workers: int = 4
+    page_workers: int = 4
 
     def get_probe_url(self) -> str | None:
         return self.base_url or None
@@ -124,8 +143,13 @@ class ProverkanaceniScraper(MarketScraper):
         """Every product of one store, pages fetched concurrently."""
         print(f"[{self.market}] store {org_id}")
 
-        soup = get_soup(f"{self.base_url}?org={org_id}&search=&perPage=10")
-        num_products = count_products(soup)
+        count_url = f"{self.base_url}?org={org_id}&search=&perPage=10"
+        num_products = None
+        for _ in range(1 + REQUEST_RETRIES):
+            soup = get_soup(count_url)
+            num_products = count_products(soup)
+            if num_products is not None:
+                break
         if num_products is None:
             print(f"[{self.market}] could not read the product count for store {org_id}")
             return []

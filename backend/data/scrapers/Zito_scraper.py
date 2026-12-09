@@ -8,8 +8,8 @@ MARKET_NAME = "zito"
 class ZitoScraper(ProverkanaceniScraper):
     market = MARKET_NAME
     base_url = "https://zito.proverkanaceni.mk/"
-    market_workers = 8
-    page_workers = 6
+    market_workers = 4
+    page_workers = 4
 
 
 if __name__ == "__main__":

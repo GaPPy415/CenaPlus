@@ -23,6 +23,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests
 from bs4 import BeautifulSoup
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 from backend.data.scrapers.scraper_base import MarketScraper, ScrapedProduct
 
@@ -31,13 +33,30 @@ AJAX_URL = "https://ceni.zur.mk/wp-admin/admin-ajax.php"
 #: A store holds ~3-6k rows; asking for more keeps it to one consistent response.
 PER_PAGE = 10000
 MAX_PAGES = 20
-MAX_WORKERS = 6
+MAX_WORKERS = 3
+REQUEST_RETRIES = 3
+POOL_SIZE = 6
 ROW_CELLS = 10
 
 SESSION = requests.Session()
 SESSION.headers.update(
     {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) CenaPlus/1.0"}
 )
+_ADAPTER = HTTPAdapter(
+    pool_connections=POOL_SIZE,
+    pool_maxsize=POOL_SIZE,
+    max_retries=Retry(
+        total=REQUEST_RETRIES,
+        connect=REQUEST_RETRIES,
+        read=REQUEST_RETRIES,
+        status=REQUEST_RETRIES,
+        status_forcelist=(429, 500, 502, 503, 504),
+        allowed_methods=frozenset(["GET", "POST"]),
+        backoff_factor=0,
+    ),
+)
+SESSION.mount("https://", _ADAPTER)
+SESSION.mount("http://", _ADAPTER)
 
 #: Prices arrive as "139.00" (denars, two decimals). Malformed cells such as
 #: ".01" must not become price 0.

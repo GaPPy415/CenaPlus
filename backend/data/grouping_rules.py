@@ -396,7 +396,7 @@ _RAW_FAT_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*%")
 _RAW_AGE_PLUS_RE = re.compile(r"(?<![0-9])(\d{2})\+")
 _RAW_LEN_M_RE = re.compile(r"(?<![0-9xх×*])(\d+(?:[.,]\d+)?)\s*(?:м|m)(?![а-яa-z0-9лl])", re.IGNORECASE)
 _RAW_Q10_RE = re.compile(r"(?<![а-яa-z0-9])(?:q10|к10|ку10)(?![а-яa-z0-9])", re.IGNORECASE)
-_RAW_EGG_SIZE_RE = re.compile(r"(?:^|[\s\-–—/])(s|m|l|xl|с|м|л|хл)(?:$|[\s\-–—/])", re.IGNORECASE)
+_RAW_EGG_SIZE_RE = re.compile(r"(?:^|[\s\-–—/\"“”„])(s|m|l|xl|с|м|л|хл)(?:$|[\s\-–—/\"“”„,.])", re.IGNORECASE)
 _RAW_MULTIPACK_FRAC_RE = re.compile(r"(?<!\d)(1\s*/\s*[2-9])(?!\d)")
 _RAW_XXL_RE = re.compile(r"(?<![а-яa-z0-9])(xxl|xxxl|ххл|хххл)(?![а-яa-z0-9])", re.IGNORECASE)
 _EGG_SIZE_MAP = {"s": "s", "с": "s", "m": "m", "м": "m", "l": "l", "л": "l", "xl": "xl", "хл": "xl"}
@@ -447,7 +447,7 @@ def extract_raw_safety_sig(raw_name: str | None) -> dict[str, str]:
     if _RAW_Q10_RE.search(s):
         sig["q10"] = "1"
 
-    if "јајца" in s or "jajca" in s:
+    if "јајц" in s or "jajc" in s:
         egg_sizes = sorted({_EGG_SIZE_MAP[m.group(1).lower()] for m in _RAW_EGG_SIZE_RE.finditer(s)})
         if egg_sizes:
             sig["egg_size"] = "|".join(egg_sizes)

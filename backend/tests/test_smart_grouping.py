@@ -174,6 +174,14 @@ class Layer1HelpersTests(unittest.TestCase):
             extract_raw_safety_sig("Јајца Голден Ег М-10/1"),
             extract_raw_safety_sig("ЈАЈЦА ГОЛДЕН Л 10/1"),
         ))
+        self.assertTrue(safety_sigs_compatible(
+            extract_raw_safety_sig("ЈАЈЦЕ СУПЕР 10/1 ХЛ"),
+            extract_raw_safety_sig("Супер Јајце – Јајца XL 10/1"),
+        ))
+        self.assertEqual(
+            extract_raw_safety_sig('ЈАЈЦА "Л" 10/1 ЖИВИНО').get("egg_size"),
+            "l",
+        )
         self.assertFalse(safety_sigs_compatible(
             extract_raw_safety_sig("БЕКУТАН ВЛАЖНИ МАРАМЧИЊА 72/1 1/2"),
             extract_raw_safety_sig("БЕКУТАН ВЛАЖНИ МАРАМЧИЊА 72/1 1/3"),

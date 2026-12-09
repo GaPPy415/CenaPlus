@@ -8,8 +8,8 @@ MARKET_NAME = "stokomak"
 class StokomakScraper(ProverkanaceniScraper):
     market = MARKET_NAME
     base_url = "https://stokomak.proverkanaceni.mk/"
-    market_workers = 10
-    page_workers = 8
+    market_workers = 4
+    page_workers = 4
 
 
 if __name__ == "__main__":
