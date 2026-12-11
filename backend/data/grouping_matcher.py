@@ -12,6 +12,8 @@ from backend.data.grouping_rules import (
     ALL_FORM_WORDS,
     BARE_BRAND_SENTINEL,
     CORE_GROCERY_CATEGORIES,
+    DEFAULT_VARIANT_TOKENS,
+    ERP_PLACEHOLDER_TOKENS,
     GENERIC_HEAD_NOUNS,
     PROTECTED_MODIFIERS,
     SOFT_TOKENS,
@@ -141,6 +143,10 @@ def build_cluster_summary(idx: int, rows: list[dict]) -> dict:
     embed_text = (rows[0].get("product_name") or rows[0].get("product_name_key") or rows[0].get("name") or "").strip()
     is_bare = all(r.get("_bare_brand") for r in rows) or rep_key == BARE_BRAND_SENTINEL
     content_tokens = [] if is_bare else [t for t in rep_key.split() if t != BARE_BRAND_SENTINEL]
+    vero_in_stock = [r for r in rows if r.get("market") == "vero" and r.get("in_stock")]
+    has_kratok_rok = bool(vero_in_stock) and all(
+        "краток рок" in (r.get("name") or "").lower() for r in vero_in_stock
+    )
     return {
         "idx": idx,
         "rows": list(rows),
@@ -155,7 +161,7 @@ def build_cluster_summary(idx: int, rows: list[dict]) -> dict:
         "content_tokens": content_tokens,
         "is_bare_brand": is_bare,
         "embed_text": embed_text,
-        "has_kratok_rok": any("краток рок" in (r.get("name") or "").lower() for r in rows),
+        "has_kratok_rok": has_kratok_rok,
     }
 
 
@@ -194,6 +200,7 @@ def hard_veto_check(
     block_protected: set[str],
     max_price_ratio: float = 2.0,
     block_pcts: set[str] | None = None,
+    allow_default_variants: bool = False,
 ) -> tuple[bool, float, list[tuple[str, str]], list[str], list[str], str]:
     """Shared hard-veto guard for Layers 2-4 and Layer 5.
 
@@ -296,6 +303,8 @@ def hard_veto_check(
 
     for tok in unmatched_a + unmatched_b:
         if tok in PROTECTED_MODIFIERS:
+            if allow_default_variants and tok in DEFAULT_VARIANT_TOKENS and tok not in block_protected:
+                continue
             return False, price_ratio, aligned_pairs, unmatched_a, unmatched_b, f"protected_mod:{tok}"
 
     if ca["main_category"] == "Топли пијалоци" or cb["main_category"] == "Топли пијалоци":
@@ -330,7 +339,7 @@ def score_cluster_pair(
         1 for x, y in aligned_pairs
         if x not in GENERIC_HEAD_NOUNS or y not in GENERIC_HEAD_NOUNS
     )
-    if non_generic_aligned == 0 and (unmatched_a or unmatched_b):
+    if non_generic_aligned == 0 and any(t not in ERP_PLACEHOLDER_TOKENS for t in unmatched_a + unmatched_b):
         return 0.0, price_ratio, len(aligned_pairs), "only_generic_overlap"
 
     w_match = sum(0.5 * (idf_map.get(x, 2.0) + idf_map.get(y, 2.0)) for x, y in aligned_pairs)
@@ -398,18 +407,33 @@ def smart_merge_block(
                 cand_pairs.add((min(i, j), max(i, j)))
 
     hard_pr_cap = max(2.2, max_price_ratio)
-    pair_scores: dict[tuple[int, int], tuple[float, float, int]] = {}
+    pair_scores: dict[tuple[int, int], tuple[float, float, int, bool]] = {}
     best_per_node_mkt: dict[tuple[int, str], list[tuple[float, int]]] = defaultdict(list)
 
     for i, j in cand_pairs:
         ca, cb = clusters[i], clusters[j]
+        passed, pr, aligned_pairs, ua, ub, veto = hard_veto_check(
+            ca, cb, block_protected, max_price_ratio=hard_pr_cap, block_pcts=block_pcts
+        )
+        if not passed or not aligned_pairs:
+            continue
+        non_generic_aligned = sum(
+            1 for x, y in aligned_pairs
+            if x not in GENERIC_HEAD_NOUNS or y not in GENERIC_HEAD_NOUNS
+        )
+        all_unmatched_erp = bool(ua or ub) and all(t in ERP_PLACEHOLDER_TOKENS for t in ua + ub)
+        if non_generic_aligned == 0 and (ua or ub) and not all_unmatched_erp:
+            continue
+        all_unmatched_generic = all_unmatched_erp or (
+            non_generic_aligned >= 1 and all(t in GENERIC_HEAD_NOUNS for t in ua + ub)
+        )
         sim, pr, aligned, veto = score_cluster_pair(
             ca, cb, idf_map, block_protected, max_price_ratio=hard_pr_cap, block_pcts=block_pcts
         )
         if veto:
             continue
-        if sim >= 0.65:
-            pair_scores[(i, j)] = (sim, pr, aligned)
+        if sim >= 0.65 or all_unmatched_generic:
+            pair_scores[(i, j)] = (sim, pr, aligned, all_unmatched_generic)
             for m in cb["all_markets"]:
                 best_per_node_mkt[(i, m)].append((sim, j))
             for m in ca["all_markets"]:
@@ -419,7 +443,7 @@ def smart_merge_block(
         best_per_node_mkt[k].sort(reverse=True)
 
     qualifying: list[tuple[float, int, int, str, float]] = []
-    for (i, j), (sim, pr, aligned) in pair_scores.items():
+    for (i, j), (sim, pr, aligned, all_unmatched_generic) in pair_scores.items():
         ca, cb = clusters[i], clusters[j]
         min_toks = min(
             len([t for t in ca["content_tokens"] if t not in SOFT_TOKENS]),
@@ -428,6 +452,10 @@ def smart_merge_block(
 
         if sim >= 0.84 and pr <= max_price_ratio and (aligned >= 2 or (aligned == 1 and min_toks == 1 and sim >= 0.92)):
             qualifying.append((sim, i, j, "idf_high", pr))
+            continue
+
+        if all_unmatched_generic and pr <= max_price_ratio:
+            qualifying.append((max(sim, 0.84), i, j, "generic_diff_only", pr))
             continue
 
         if (
@@ -467,7 +495,8 @@ def smart_merge_block(
             if ca["median_price"] is None or cb["median_price"] is None:
                 continue
             passed, pr, aligned_pairs, ua, ub, _ = hard_veto_check(
-                ca, cb, block_protected, max_price_ratio=mono_pr_cap, block_pcts=block_pcts
+                ca, cb, block_protected, max_price_ratio=mono_pr_cap, block_pcts=block_pcts,
+                allow_default_variants=True,
             )
             if not passed or not aligned_pairs or pr > mono_pr_cap:
                 continue
@@ -484,6 +513,7 @@ def smart_merge_block(
                 lambda a, b: hard_veto_check(
                     clusters[a], clusters[b], block_protected,
                     max_price_ratio=mono_pr_cap, block_pcts=block_pcts,
+                    allow_default_variants=True,
                 )[0],
             ):
                 accepted.append(merge_record(clusters[i], clusters[j], pr, sim=1.0, rule="mono_subset"))
@@ -506,14 +536,20 @@ def merge_bare_brand_clusters(
         return components, []
 
     clusters = [build_cluster_summary(i, comp) for i, comp in enumerate(components)]
-    bare_idxs = [c["idx"] for c in clusters if c["is_bare_brand"]]
+
+    def _is_erp_placeholder(c: dict) -> bool:
+        toks = [t for t in c["content_tokens"] if t not in SOFT_TOKENS]
+        return bool(toks) and all(t in ERP_PLACEHOLDER_TOKENS for t in toks)
+
+    bare_idxs = [c["idx"] for c in clusters if c["is_bare_brand"] or _is_erp_placeholder(c)]
     if not bare_idxs:
         return components, []
 
     block_protected = discover_same_market_differentiators(clusters)
     block_pcts = collect_block_pcts(clusters)
     mono_sku, top_cat = is_mono_sku_block(components)
-    non_bare_idxs = [c["idx"] for c in clusters if not c["is_bare_brand"]]
+    bare_set = set(bare_idxs)
+    non_bare_idxs = [c["idx"] for c in clusters if c["idx"] not in bare_set]
 
     uf = ClusterUnionFind(clusters)
     accepted: list[dict] = []

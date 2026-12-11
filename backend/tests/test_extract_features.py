@@ -71,6 +71,35 @@ class CleanProductNameTests(unittest.TestCase):
     def test_returns_none_for_only_tiny_fragments(self):
         self.assertIsNone(clean_product_name("а б", "а б 100г", None))
 
+    def test_splits_glued_quantity_and_keeps_abbreviated_shop_tokens(self):
+        # Glued quantity "ДИЕТ480Г" must not drop "диет"
+        self.assertEqual(
+            clean_product_name(
+                llm_name="маргарин диет",
+                raw_name="МАРГАРИН ДИЕТ480Г+240ГРАТИС",
+                manufacturer=None,
+                metadata={"promo": "240 гратис"},
+            ),
+            "маргарин диет",
+        )
+        # Abbreviated raw tokens ("МАРГ.", "МАСЛ.") survive when LLM expands them
+        self.assertEqual(
+            clean_product_name(
+                llm_name="маргарин со маслиново масло",
+                raw_name="МАРГ.СО МАСЛ.МАСЛО БОРДС ЕВЕ 500гр.",
+                manufacturer="Бордс Еве",
+            ),
+            "марг со масл масло",
+        )
+        self.assertEqual(
+            clean_product_name(
+                llm_name="чоколадо за готвење кондикрем",
+                raw_name="ЧОКОЛ ЗА ГОТВ КОНДВИК 100гр КОНДИКРЕМ",
+                manufacturer="Кондвик",
+            ),
+            "чокол за готв кондикрем",
+        )
+
 
 class BuildRowTests(unittest.TestCase):
     def _product(self, name: str) -> dict:

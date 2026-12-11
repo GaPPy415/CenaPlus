@@ -144,6 +144,9 @@ TOKEN_SYNONYMS = {
     frozenset(("концетрат", "концентрат")),
     frozenset(("еурокрем", "крем")),
     frozenset(("зејтин", "масло")),
+    frozenset(("зеј", "масло")),
+    frozenset(("зеј", "зејтин")),
+    frozenset(("цлассиц", "класик")),
 }
 # Canonical key used only for candidate-pair indexing (so single-token synonyms
 # like "еурокрем" and "крем" land in the same bucket before alignment runs).
@@ -152,6 +155,8 @@ SYNONYM_INDEX_CANON: dict[str, str] = {
     "концетрат": "концентрат",
     "еурокрем": "крем",
     "зејтин": "масло",
+    "зеј": "масло",
+    "цлассиц": "класик",
 }
 BARE_BRAND_SENTINEL = "__bare__"
 
@@ -289,11 +294,18 @@ GENERIC_HEAD_NOUNS = {
     "паста", "шампон", "сапун", "крема", "крем", "еурокрем", "намаз", "лосион", "дезодоранс", "део",
     "детергент", "детер", "омекнувач", "средство", "освежувач", "чистач",
     "туна", "паштета", "салата", "сос", "кечап", "мајонез", "зачин", "супа",
+    "маргарин", "марг", "масло", "зејтин", "зеј",
     "тестенини", "макарони", "шпагети", "леб", "пециво",
     "храна", "риба", "месо", "виршли", "салама", "кулен", "пршута",
     "бонбони", "бомбони", "гуми", "лижавка", "лижавче", "пудинг", "сладолед",
-    "сет", "пакет", "производ", "артикл", "вкус", "кондиционер", "регенератор",
+    "сет", "пакет", "производ", "композит", "композитен", "артикл", "вкус", "кондиционер", "регенератор",
 }
+
+# Pure ERP regulatory placeholder nouns (carry zero product/flavor identity)
+ERP_PLACEHOLDER_TOKENS = frozenset(("производ", "композит", "композитен", "артикл"))
+
+# Flagship/default modifiers that shops routinely omit on mono-SKU sizes
+DEFAULT_VARIANT_TOKENS = frozenset(("класик", "класичен", "цлассиц", "оригинал", "оригинален"))
 
 # Universal high-risk distinguishing modifiers (never silently dropped or swapped)
 PROTECTED_MODIFIERS = {
@@ -304,7 +316,7 @@ PROTECTED_MODIFIERS = {
     "бел", "бела", "бело", "темен", "темна", "темно", "црн", "црна", "црно",
     "црвен", "црвена", "црвено", "зелен", "зелена", "зелено", "жолт", "жолта", "жолто",
     "син", "сина", "сино", "розев", "розева", "розево", "портокал",
-    "лајт", "light", "лигхт", "зиро", "зеро", "zero", "free", "фри", "фрее",
+    "лајт", "light", "лигхт", "диет", "дијет", "diet", "зиро", "зеро", "zero", "free", "фри", "фрее",
     "макс", "max", "мини", "mini", "микро", "xl", "xxl", "xxxl", "xs", "xxs", "хл", "ххл", "хххл", "хс",
     "аа", "ааа", "aa", "aaa", "lr6", "lr03",
     "сензитив", "сенситив", "нормал", "нормална", "сува", "масна", "интензив", "екстра", "ултра",
@@ -315,7 +327,7 @@ PROTECTED_MODIFIERS = {
     "газирана", "негазирана", "природна", "минерална", "изворска",
     "декаф", "безкофеинско", "турско", "еспресо", "филтер",
     "интегрален", "интегрална", "интегрално", "обичен", "обична", "обично",
-    "класик", "класичен", "оригинал", "оригинален",
+    "класик", "класичен", "цлассиц", "оригинал", "оригинален",
     "голд", "gold", "премиум", "premium", "делукс", "deluxe",
     "резерва", "reserve", "барик", "barrique", "веритас", "селекшн", "селекшан", "селекција",
     "дуо", "трио", "мулти", "комбо", "рефил", "дополнување",
@@ -548,12 +560,24 @@ def unified_base_qty(qty_val, qty_unit: str | None) -> tuple[str | None, float |
     return qty_unit, round(val, 2)
 
 
-def clean_variant_allowlist(variant: dict | None, raw_sig: dict[str, str]) -> dict[str, str]:
+def clean_variant_allowlist(
+    variant: dict | None,
+    raw_sig: dict[str, str],
+    *,
+    raw_name: str | None = None,
+    market: str | None = None,
+) -> dict[str, str]:
     """Filter variant dict to physical keys + short/alphanumeric model codes + raw safety specs."""
     out = {k: v for k, v in (variant or {}).items() if k in PHYSICAL_VARIANT_KEYS}
     code_val = (variant or {}).get("code")
     if code_val and not _ERP_ONLY_CODE_RE.match(str(code_val).strip()):
-        out["code"] = code_val
+        drop_elida = False
+        if market == "elida" and raw_name:
+            em = _ELIDA_TRAILING_CODE_RE.search(raw_name)
+            if em and str(code_val).strip().lstrip("|") == em.group(1):
+                drop_elida = True
+        if not drop_elida:
+            out["code"] = code_val
     for k in (*STRICT_RAW_SIG_KEYS, "pct"):
         if k in raw_sig:
             out[f"_raw_{k}"] = raw_sig[k]

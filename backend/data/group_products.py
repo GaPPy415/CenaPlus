@@ -310,7 +310,9 @@ def prepare_rows_layer1(
                 d["variant"] = variant_dict(d.get("metadata"))
         raw_sig = extract_raw_safety_sig(d["name"])
         d["_raw_sig"] = raw_sig
-        d["variant"] = clean_variant_allowlist(d["variant"], raw_sig)
+        d["variant"] = clean_variant_allowlist(
+            d["variant"], raw_sig, raw_name=d["name"], market=d.get("market")
+        )
 
         kind, base_q = unified_base_qty(d["quantity_value"], d["quantity_unit"])
         if base_q is None:

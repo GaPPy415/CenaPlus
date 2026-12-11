@@ -145,6 +145,8 @@ def apply_clusters(conn, clusters: list[dict]) -> tuple[int, int]:
     merged_names = 0
     merged_clusters = 0
     with conn.cursor(cursor_factory=RealDictCursor) as cur:
+        cur.execute("SELECT to_regclass('public.product_name_token_aliases') IS NOT NULL AS exists")
+        has_token_aliases = bool(cur.fetchone()["exists"])
         for cluster in clusters:
             names = [cluster["canonical"], *cluster["aliases"]]
             cur.execute("SELECT id, canonical_name FROM manufacturers WHERE canonical_name = ANY(%s)",
@@ -158,12 +160,23 @@ def apply_clusters(conn, clusters: list[dict]) -> tuple[int, int]:
                 alias_id = found.get(alias)
                 if alias_id is None or alias_id == canonical_id:
                     continue
-                cur.execute("UPDATE products SET manufacturer_id = %s WHERE manufacturer_id = %s",
+                cur.execute("UPDATE products SET manufacturer_id = %s, group_id = NULL WHERE manufacturer_id = %s",
                             (canonical_id, alias_id))
                 cur.execute("UPDATE groups SET manufacturer_id = %s WHERE manufacturer_id = %s",
                             (canonical_id, alias_id))
                 cur.execute("UPDATE manufacturer_aliases SET manufacturer_id = %s WHERE manufacturer_id = %s",
                             (canonical_id, alias_id))
+                if has_token_aliases:
+                    cur.execute("""
+                        INSERT INTO product_name_token_aliases
+                            (manufacturer_id, alias_token, canonical_token, confidence, source)
+                        SELECT %s, alias_token, canonical_token, confidence, source
+                        FROM product_name_token_aliases
+                        WHERE manufacturer_id = %s
+                        ON CONFLICT (manufacturer_id, alias_token) DO NOTHING
+                    """, (canonical_id, alias_id))
+                    cur.execute("DELETE FROM product_name_token_aliases WHERE manufacturer_id = %s",
+                                (alias_id,))
                 cur.execute("""
                     INSERT INTO manufacturer_aliases (alias, manufacturer_id) VALUES (%s, %s)
                     ON CONFLICT (alias) DO UPDATE SET manufacturer_id = EXCLUDED.manufacturer_id

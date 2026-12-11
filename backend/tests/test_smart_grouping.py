@@ -387,6 +387,76 @@ class Layers2To4MatcherTests(unittest.TestCase):
         self.assertEqual(len(comps2), 3)
         self.assertEqual(len(merges2), 0)
 
+    def test_margarine_synonyms_diet_protection_and_elida_code_stripping(self):
+        self.assertTrue(tokens_align("цлассиц", "класик"))
+        self.assertTrue(tokens_align("зеј", "масло"))
+        self.assertTrue(tokens_align("зеј", "зејтин"))
+
+        # Elida trailing carton count code ("  12") is stripped, while real model codes stay
+        self.assertNotIn(
+            "code",
+            clean_variant_allowlist(
+                {"code": "|12"}, {}, raw_name="Маргарин Бордс еве маслиново 500гр  12", market="elida"
+            ),
+        )
+
+        # Diet margarine must never merge with regular margarine
+        reg = _row(1, "reptil", "Dobro Jutro – Маргарин 250g", "маргарин", price=79,
+                   main_cat="Основни намирници", sub_cat="Маргарин и масти за готвење")
+        diet = _row(2, "vero", "МАРГАРИН ДОБРО УТРО ДИЕТ 250Г", "диет маргарин", price=65,
+                    main_cat="Основни намирници", sub_cat="Маргарин и масти за готвење")
+        comps, merges = smart_merge_block([[reg], [diet]], brand_idf={})
+        self.assertEqual(len(comps), 2)
+        self.assertEqual(len(merges), 0)
+
+        # Archived OOS (КРАТОК РОК) row in a Vero cluster must not disable differentiator discovery
+        soft_in = _row(3, "vero", "МАРГАРИН ДОБРО УТРО СОФТ 250Г", "маргарин софт", price=75,
+                       main_cat="Основни намирници", sub_cat="Маргарин и масти за готвење")
+        soft_oos = _row(4, "vero", "МАРГАРИН ДОБРО УТРО СОФТ 250Г (КРАТОК РОК)", "маргарин софт",
+                        price=70, in_stock=False,
+                        main_cat="Основни намирници", sub_cat="Маргарин и масти за готвење")
+        comps_s, merges_s = smart_merge_block([[reg], [diet], [soft_in, soft_oos]], brand_idf={})
+        self.assertEqual(len(comps_s), 3)
+        self.assertEqual(len(merges_s), 0)
+
+    def test_generic_diff_mono_default_variant_and_erp_placeholder_attachment(self):
+        # Generic-only diff ("универзал" vs "маргарин универзален", and ERP "производ композит млечен" vs "маргарин млечен")
+        a = _row(1, "zur", "КРИСТАЛ УНИВЕРЗАЛ 250Г", "универзален", price=42,
+                 main_cat="Основни намирници", sub_cat="Маргарин и масти за готвење")
+        b = _row(2, "ramstore", "КРИСТАЛ УНИВЕРЗАЛЕН МАРГАРИН 250Г", "маргарин универзален", price=38,
+                 main_cat="Основни намирници", sub_cat="Маргарин и масти за готвење")
+        comps, merges = smart_merge_block([[a], [b]], brand_idf={})
+        self.assertEqual(len(comps), 1)
+        self.assertEqual(len(merges), 1)
+
+        m1 = _row(8, "elida", "Производ композит Добро утро млечен 250г", "композит млечен производ", price=72,
+                  main_cat="Основни намирници", sub_cat="Маргарин и масти за готвење")
+        m2 = _row(9, "kam", "МАРГАРИН ДОБРО ЈУТРО 250 Г - DOBRO JUTRO МАРГАРИН МЛЕЧЕН", "маргарин млечен", price=62,
+                  main_cat="Основни намирници", sub_cat="Маргарин и масти за готвење")
+        comps_m, merges_m = smart_merge_block([[m1], [m2]], brand_idf={})
+        self.assertEqual(len(comps_m), 1)
+        self.assertEqual(len(merges_m), 1)
+
+        # Mono-SKU default variant ("Classic"/"Класик") unifies with bare generic head
+        d1 = _row(3, "reptil", "Dijamant – Маргарин 250g", "маргарин", price=55,
+                  main_cat="Основни намирници", sub_cat="Маргарин и масти за готвење")
+        d2 = _row(4, "bigshop", "Маргарин Dijamant 250гр Classic", "маргарин цлассиц", price=54,
+                  main_cat="Основни намирници", sub_cat="Маргарин и масти за готвење")
+        d3 = _row(5, "vero", "МАРГАРИН ДИЈАМАНТ КЛАСИК 250Г", "класик маргарин", price=54,
+                  main_cat="Основни намирници", sub_cat="Маргарин и масти за готвење")
+        comps_d, _ = smart_merge_block([[d1], [d2], [d3]], brand_idf={})
+        self.assertEqual(len(comps_d), 1)
+        self.assertEqual(len(comps_d[0]), 3)
+
+        # Pure ERP placeholder ("производ композит") attaches to unique generic head ("маргарин")
+        e1 = _row(6, "elida", "Производ композит Бордс еве 250гр  24", "композит производ", price=82,
+                  main_cat="Основни намирници", sub_cat="Маргарин и масти за готвење")
+        e2 = _row(7, "reptil", "Bords Eve – Маргарин 250g", "маргарин", price=67,
+                  main_cat="Основни намирници", sub_cat="Маргарин и масти за готвење")
+        comps_e, merges_e = merge_bare_brand_clusters([[e1], [e2]])
+        self.assertEqual(len(comps_e), 1)
+        self.assertEqual(len(merges_e), 1)
+
 
 class Layer5EmbeddingGuardTests(unittest.TestCase):
     def _unit(self, vals: list[float]) -> np.ndarray:

@@ -206,6 +206,12 @@ _QTY_TOKEN_RE = re.compile(
     r"\b\d+(?:[.,]\d+)?\s*(?:кг|kg|kgs|гр|г|g|grs|мл|ml|mls|л|l|lt|ком|пар|парчиња|pcs)\b\.?",
     re.IGNORECASE,
 )
+# Letters glued directly to a quantity ("ДИЕТ480Г" -> "ДИЕТ 480Г")
+_GLUED_QTY_SPLIT_RE = re.compile(
+    r"(?<=[А-Яа-яЃѓЅѕЈјЉљЊњЌќЏџA-Za-z])"
+    r"(?=\d+(?:[.,]\d+)?\s*(?:кг|kg|kgs|гр|г|g|grs|мл|ml|mls|л|l|lt|ком|пар|парчиња|pcs)\b)",
+    re.IGNORECASE,
+)
 _PACK_TOKEN_RE = re.compile(r"\b\d{1,3}\s*[xх×]\s*\d+(?:[.,]\d+)?\b", re.IGNORECASE)
 _PROMO_TOKEN_RE = re.compile(r"\b\d{1,3}\s*\+\s*\d{1,3}\b")
 
@@ -286,17 +292,37 @@ def clean_product_name(
     spelling always comes from the raw shop name: LLM paraphrases and typos
     ("стаклена" -> "метелен") would otherwise break exact-match grouping.
     """
-    raw_tokens = (normalize_string(raw_name) or "").split()
+    raw_pre = _GLUED_QTY_SPLIT_RE.sub(" ", raw_name or "")
+    raw_tokens = (normalize_string(raw_pre) or "").split()
     wanted = set((normalize_string(llm_name) or "").split())
+    brand_tokens: set[str] = set()
     if manufacturer:
-        wanted -= set((normalize_string(manufacturer) or "").split())
+        brand_tokens = set((normalize_string(manufacturer) or "").split())
+        wanted -= brand_tokens
+    meta_tokens: set[str] = set()
+    for value in (metadata or {}).values():
+        meta_tokens.update((normalize_string(str(value)) or "").split())
 
-    kept = [token for token in raw_tokens if token in wanted]
+    kept: List[str] = []
+    for token in raw_tokens:
+        if token in wanted:
+            kept.append(token)
+        elif (
+            len(token) >= 4
+            and token not in brand_tokens
+            and token not in meta_tokens
+            and not any(b.startswith(token) for b in brand_tokens)
+            and not any(m.startswith(token) for m in meta_tokens)
+            and any(w.startswith(token) and len(w) > len(token) for w in wanted)
+        ):
+            # Keep raw shop abbreviations ("марг.", "масл.", "чокол.") when the
+            # model expanded them ("маргарин", "маслиново", "чоколадо").
+            kept.append(token)
     text = _strip_noise_tokens(" ".join(kept), metadata)
 
     if not text:
         # model returned nothing usable: fall back to stripping the raw name
-        fallback = normalize_string(raw_name) or ""
+        fallback = normalize_string(raw_pre) or ""
         fallback = _MULTIPACK_RE.sub(" ", fallback)
         fallback = _PROMO_SUM_RE.sub(" ", fallback)
         fallback = _QTY_TOKEN_RE.sub(" ", fallback)
@@ -727,10 +753,27 @@ def save_features(conn, rows: List[dict]) -> int:
     payload = []
     now = datetime.now()
     cache = load_manufacturer_cache(conn)
+    canonical_by_id: dict[int, str] = {}
+    with conn.cursor() as cur:
+        cur.execute("SELECT id, canonical_name FROM manufacturers WHERE merged_into IS NULL")
+        for mfr_id, cname in cur.fetchall():
+            if cname:
+                canonical_by_id[mfr_id] = cname
     for row in rows:
         manufacturer_id = resolve_manufacturer_id(conn, row["manufacturer_raw"], cache)
+        prod_name = row["product_name"]
+        # If a partial brand ("Бордс") resolved via merge to a multi-word canonical
+        # brand ("бордс еве"), strip the remaining canonical brand tokens ("еве")
+        # from product_name so it doesn't split against full-brand extractions.
+        if prod_name and manufacturer_id in canonical_by_id and row["manufacturer_raw"]:
+            raw_mfr_toks = set((normalize_string(row["manufacturer_raw"]) or "").split())
+            canon_toks = set(canonical_by_id[manufacturer_id].split())
+            if raw_mfr_toks and raw_mfr_toks < canon_toks:
+                extra_brand = canon_toks - raw_mfr_toks
+                stripped = [t for t in prod_name.split() if t not in extra_brand]
+                prod_name = " ".join(stripped) if any(len(t) >= 3 for t in stripped) else None
         name_key, name_sorted, variant_key = compute_keys(
-            row["product_name"], row.get("raw_name") or row["product_name"], row["metadata"]
+            prod_name, row.get("raw_name") or prod_name, row["metadata"]
         )
         variant_json = json.dumps(
             variant_dict(row["metadata"]), ensure_ascii=False, sort_keys=True
@@ -739,7 +782,7 @@ def save_features(conn, rows: List[dict]) -> int:
             (
                 str(row["id"]),
                 manufacturer_id,
-                row["product_name"],
+                prod_name,
                 row["quantity_value"],
                 row["quantity_unit"],
                 row["quantity_raw"],
