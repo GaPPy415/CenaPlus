@@ -1,52 +1,36 @@
-import argparse
-import asyncio
-import sys
-from typing import Optional
-from pydantic import BaseModel, Field
+"""Two-stage product categorization using Gemini."""
+
+import argparse, asyncio, json, os, sys, time
+from typing import List, Optional
+
+from dotenv import find_dotenv, load_dotenv
 from google import genai
-import json
+from pydantic import BaseModel, Field
 
 from backend.data.RateLimiter import (
-    TEXT_MODEL_RPM_LIMIT,
-    TEXT_MODEL_SCOPE,
-    TEXT_MODEL_TPM_LIMIT,
-    call_with_retries,
-    get_rate_limiter,
+    TEXT_MODEL_RPM_LIMIT, TEXT_MODEL_SCOPE, TEXT_MODEL_TPM_LIMIT, call_with_retries, get_rate_limiter,
 )
-from backend.data.db_utils import *
-
-from backend.data.db_utils import connect_to_db
+from backend.data.constants import CATEGORIES, CATEGORY_DESCRIPTIONS
+from backend.data.db_utils import connect_to_db, load_products_to_categorize, save_categorizations_to_db
 
 load_dotenv(find_dotenv())
 
-from backend.data.constants import CATEGORIES, CATEGORY_DESCRIPTIONS
-
 
 class ProductMainCategory(BaseModel):
-    """Single product main category categorization."""
-
-    main_category: str = Field(description="Main category from taxonomy")
-    confidence: float = Field(description="Confidence 0.0-1.0", ge=0.0, le=1.0)
+    main_category: str
+    confidence: float = Field(ge=0.0, le=1.0)
 
 
 class ProductSubCategory(BaseModel):
-    """Single product subcategory categorization."""
-
-    sub_category: str = Field(description="Subcategory belonging to main category")
-    confidence: float = Field(description="Confidence 0.0-1.0", ge=0.0, le=1.0)
+    sub_category: str
+    confidence: float = Field(ge=0.0, le=1.0)
 
 
 class ProductCategory(BaseModel):
-    """Complete product categorization with both stages."""
-
-    main_category: str = Field(description="Main category from taxonomy")
-    sub_category: str = Field(description="Subcategory belonging to main category")
-    main_confidence: float = Field(
-        description="Main category confidence 0.0-1.0", ge=0.0, le=1.0
-    )
-    sub_confidence: float = Field(
-        description="Subcategory confidence 0.0-1.0", ge=0.0, le=1.0
-    )
+    main_category: str
+    sub_category: str
+    main_confidence: float = Field(ge=0.0, le=1.0)
+    sub_confidence: float = Field(ge=0.0, le=1.0)
 
 
 class BatchMainResponse(BaseModel):
@@ -57,320 +41,119 @@ class BatchSubResponse(BaseModel):
     products: List[ProductSubCategory]
 
 
-# Shared with extract_features.py: same model, same account, same rolling window.
-# The window survives the process boundary, so the extractor does not start from
-# zero the moment this stage exits.
-rate_limiter = get_rate_limiter(
-    TEXT_MODEL_RPM_LIMIT, TEXT_MODEL_TPM_LIMIT, scope=TEXT_MODEL_SCOPE
-)
-
+rate_limiter = get_rate_limiter(TEXT_MODEL_RPM_LIMIT, TEXT_MODEL_TPM_LIMIT, scope=TEXT_MODEL_SCOPE)
 RETRY_ATTEMPTS = 5
-
-# gemini-2.0-flash / 2.5-flash-lite are no longer served to this project; 3.1-flash-lite
-# is the cheapest lite tier that still responds. Override with GEMINI_MODEL if needed.
 DEFAULT_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
 
 
-def estimate_tokens_main_category(products: List[dict]) -> int:
-    system_tokens = 300
-    categories_tokens = 200
-    user_content = "\n\n".join(
-        [
-            f"Product {i + 1}:\nName: {p.get('name', '')}\nDescription: {p.get('description', 'Нема опис')}\nSource: {p.get('existing_categories', 'Нема')}"
-            for i, p in enumerate(products)
-        ]
+def _format_products_text(products: List[dict]) -> str:
+    return "\n\n".join(
+        f"Product {i + 1}:\nName: {p.get('name', '')}\nDescription: {p.get('description') or 'Нема опис'}\nMarket: {p.get('market') or 'Нема'}"
+        for i, p in enumerate(products)
     )
-    user_tokens = len(user_content) // 4
-    output_tokens = len(products) * 60
-    return system_tokens + categories_tokens + user_tokens + output_tokens
 
 
-def estimate_tokens_sub_category(products: List[dict]) -> int:
-    system_tokens = 250
-    subcategories_tokens = 100
-    user_content = "\n\n".join(
-        [
-            f"Product {i + 1}:\nName: {p.get('name', '')}\nDescription: {p.get('description', 'Нема опис')}\nSource: {p.get('existing_categories', 'Нема')}"
-            for i, p in enumerate(products)
-        ]
-    )
-    user_tokens = len(user_content) // 4
-    output_tokens = len(products) * 60
-    return system_tokens + subcategories_tokens + user_tokens + output_tokens
+def _estimate_tokens(products: List[dict], overhead: int) -> int:
+    return overhead + len(_format_products_text(products)) // 4 + len(products) * 60
 
 
 def create_main_category_prompt() -> str:
-    categories_block = "\n".join(
-        [f"- {cat}: {desc}" for cat, desc in CATEGORY_DESCRIPTIONS.items()]
+    categories_block = "\n".join(f"- {cat}: {desc}" for cat, desc in CATEGORY_DESCRIPTIONS.items())
+    return (
+        "You are a product categorization expert for Macedonian supermarkets.\n"
+        f"Categorize each product into ONE main category from:\n\nCATEGORIES:\n{categories_block}\n\n"
+        "RULES: 1. Most specific main category 2. Primary use case 3. Respect NOT/ONLY notes "
+        "4. Confidence: 0.9-1.0 clear, 0.7-0.89 good, 0.5-0.69 uncertain, <0.5 review 5. Same order as input 6. Select ONLY from provided names."
     )
-    return f"""You are a product categorization expert for Macedonian supermarkets.
-Categorize each product into ONE main category from the list below.
-
-CATEGORIES:
-{categories_block}
-
-RULES:
-1. Choose the most specific and relevant main category
-2. If multiple categories seem to fit, choose based on the product's PRIMARY use case
-3. Pay close attention to the NOT/ONLY notes in each category description
-4. Confidence: 0.9-1.0 clear match, 0.7-0.89 good match, 0.5-0.69 uncertain, <0.5 needs review
-5. Return categorizations IN THE SAME ORDER as input products
-6. Select ONLY from the provided category names. Do not invent categories."""
 
 
 def create_sub_category_prompt(main_category: str) -> str:
-    subcategories = ", ".join(CATEGORIES.get(main_category, []))
-    return f"""You are a product categorization expert for Macedonian supermarkets.
-Products already classified as: {main_category}
-
-Categorize each product into ONE subcategory from this list:
-
-{subcategories}
-
-RULES:
-1. Choose most specific and relevant subcategory
-2. If multiple fit, choose primary use case
-3. Confidence: 0.9-1.0 clear, 0.7-0.89 good, 0.5-0.69 uncertain, <0.5 needs review
-4. Return categorizations IN THE SAME ORDER as input products
-5. Select ONLY from the provided list. Do not invent categories."""
-
-
-async def categorize_batch_main_category(
-    products_chunk: List[dict],
-    client: genai.Client,
-    model_id: str,
-    estimated_tokens: int,
-) -> List[Optional[ProductMainCategory]]:
-    """Categorize one batch, returning ``None`` for products the model dropped.
-
-    A ``None`` slot means "not categorized", *not* "low confidence": the caller
-    must skip the product so a later run retries it. Filling the slot with
-    ``Разно``/0.0 hid whole minutes of 429s behind plausible-looking data.
-    """
-    products_text = "\n\n".join(
-        [
-            f"Product {i + 1}:\nName: {p.get('name', '')}\nDescription: {p.get('description', 'Нема опис')}\nSource: {p.get('existing_categories', 'Нема')}"
-            for i, p in enumerate(products_chunk)
-        ]
+    return (
+        f"You are a product categorization expert for Macedonian supermarkets.\nProducts already classified as: {main_category}\n\n"
+        f"Categorize each product into ONE subcategory from:\n{', '.join(CATEGORIES.get(main_category, []))}\n\n"
+        "RULES: 1. Most specific subcategory 2. Primary use case 3. Confidence: 0.9-1.0 clear, 0.7-0.89 good, 0.5-0.69 uncertain, <0.5 review "
+        "4. Same order as input 5. Select ONLY from provided list."
     )
 
-    prompt = f"{create_main_category_prompt()}\n\n{products_text}"
 
+async def _categorize_batch(products_chunk: List[dict], system_prompt: str, schema, client: genai.Client, model_id: str, estimated_tokens: int, label: str) -> list:
     response = await call_with_retries(
         lambda: asyncio.to_thread(
-            client.models.generate_content,
-            model=model_id,
-            contents=prompt,
-            config=genai.types.GenerateContentConfig(
-                temperature=0.1,
-                response_mime_type="application/json",
-                response_schema=BatchMainResponse,
-            ),
+            client.models.generate_content, model=model_id, contents=f"{system_prompt}\n\n{_format_products_text(products_chunk)}",
+            config=genai.types.GenerateContentConfig(temperature=0.1, response_mime_type="application/json", response_schema=schema),
         ),
-        rate_limiter=rate_limiter,
-        estimated_tokens=estimated_tokens,
-        attempts=RETRY_ATTEMPTS,
-        label="categorize-main",
+        rate_limiter=rate_limiter, estimated_tokens=estimated_tokens, attempts=RETRY_ATTEMPTS, label=label,
     )
-
-    result = BatchMainResponse(**json.loads(response.text))
-    products: List[Optional[ProductMainCategory]] = list(result.products[: len(products_chunk)])
-    if len(products) < len(products_chunk):
-        print(
-            f"   ! main batch: model returned {len(products)}/{len(products_chunk)} results; "
-            f"{len(products_chunk) - len(products)} left for retry"
-        )
-        products.extend([None] * (len(products_chunk) - len(products)))
-    return products
+    items = list(schema(**json.loads(response.text)).products[: len(products_chunk)])
+    if len(items) < len(products_chunk):
+        print(f"   ! {label}: returned {len(items)}/{len(products_chunk)}; {len(products_chunk) - len(items)} left for retry")
+        items.extend([None] * (len(products_chunk) - len(items)))
+    return items
 
 
-async def categorize_batch_sub_category(
-    products_chunk: List[dict],
-    main_category: str,
-    client: genai.Client,
-    model_id: str,
-    estimated_tokens: int,
-) -> List[Optional[ProductSubCategory]]:
-    """Categorize one batch, returning ``None`` for products the model dropped."""
-    products_text = "\n\n".join(
-        [
-            f"Product {i + 1}:\nName: {p.get('name', '')}\nDescription: {p.get('description', 'Нема опис')}\nSource: {p.get('existing_categories', 'Нема')}"
-            for i, p in enumerate(products_chunk)
-        ]
-    )
-
-    prompt = f"{create_sub_category_prompt(main_category)}\n\n{products_text}"
-
-    response = await call_with_retries(
-        lambda: asyncio.to_thread(
-            client.models.generate_content,
-            model=model_id,
-            contents=prompt,
-            config=genai.types.GenerateContentConfig(
-                temperature=0.1,
-                response_mime_type="application/json",
-                response_schema=BatchSubResponse,
-            ),
-        ),
-        rate_limiter=rate_limiter,
-        estimated_tokens=estimated_tokens,
-        attempts=RETRY_ATTEMPTS,
-        label="categorize-sub",
-    )
-
-    result = BatchSubResponse(**json.loads(response.text))
-    products: List[Optional[ProductSubCategory]] = list(result.products[: len(products_chunk)])
-    if len(products) < len(products_chunk):
-        print(
-            f"   ! sub batch ({main_category}): model returned {len(products)}/{len(products_chunk)} "
-            f"results; {len(products_chunk) - len(products)} left for retry"
-        )
-        products.extend([None] * (len(products_chunk) - len(products)))
-    return products
+async def categorize_batch_main_category(products_chunk: List[dict], client: genai.Client, model_id: str, estimated_tokens: int) -> List[Optional[ProductMainCategory]]:
+    return await _categorize_batch(products_chunk, create_main_category_prompt(), BatchMainResponse, client, model_id, estimated_tokens, "categorize-main")
 
 
-async def categorize_all_products(
-    products: List[dict],
-    batch_size: int = 32,
-    concurrency: int = 1,
-    gemini_api_key: str = None,
-    model_id: str = None,
-) -> List[dict]:
+async def categorize_batch_sub_category(products_chunk: List[dict], main_category: str, client: genai.Client, model_id: str, estimated_tokens: int) -> List[Optional[ProductSubCategory]]:
+    return await _categorize_batch(products_chunk, create_sub_category_prompt(main_category), BatchSubResponse, client, model_id, estimated_tokens, "categorize-sub")
+
+
+async def _run_stage(jobs: list, total_count: int, concurrency: int, label: str, worker) -> tuple[dict, int]:
+    sem, results, done, fail, started = asyncio.Semaphore(concurrency), {}, 0, 0, time.time()
+
+    async def run_job(job):
+        nonlocal done, fail
+        batch = job[0]
+        async with sem:
+            try:
+                items = await worker(*job)
+            except Exception as exc:  # noqa: BLE001
+                fail, done = fail + len(batch), done + len(batch)
+                print(f"   x {label} batch failed ({len(batch)} products, left for retry): {exc}")
+                return
+            for product, item in zip(batch, items):
+                results[product["id"]] = item
+            fail, done = fail + sum(1 for item in items if item is None), done + len(batch)
+            elapsed = time.time() - started
+            print(f"   {done:,}/{total_count:,} ({done * 100 // max(total_count, 1)}%) | {done / elapsed if elapsed > 0 else 0:.1f} products/sec")
+
+    await asyncio.gather(*(run_job(job) for job in jobs))
+    return results, fail
+
+
+async def categorize_all_products(products: List[dict], batch_size: int = 32, concurrency: int = 1, gemini_api_key: str = None, model_id: str = None) -> List[dict]:
+    gemini_api_key = gemini_api_key or os.getenv("GOOGLE_API_KEY")
     if not gemini_api_key:
-        gemini_api_key = os.getenv("GOOGLE_API_KEY")
-        if not gemini_api_key:
-            raise ValueError("GOOGLE_API_KEY not found in environment or arguments")
+        raise ValueError("GOOGLE_API_KEY not found in environment or arguments")
+    client, model_id, started = genai.Client(api_key=gemini_api_key), model_id or DEFAULT_MODEL, time.time()
+    print(f"Starting two-stage categorization of {len(products)} products (model={model_id}, batch={batch_size}, concurrency={concurrency}, budget={rate_limiter.rpm_limit:,} RPM/{rate_limiter.tpm_limit:,} TPM)")
 
-    client = genai.Client(api_key=gemini_api_key)
-    model_id = model_id or DEFAULT_MODEL
+    main_jobs = [(products[i : i + batch_size],) for i in range(0, len(products), batch_size)]
+    main_cats, main_fail = await _run_stage(main_jobs, len(products), concurrency, "main", lambda b: categorize_batch_main_category(b, client, model_id, _estimate_tokens(b, 500)))
+    by_main: dict[str, list] = {}
+    for p in products:
+        m = main_cats.get(p["id"])
+        if m is not None and m.main_category in CATEGORIES:
+            by_main.setdefault(m.main_category, []).append(p)
+        elif m is not None:
+            main_fail += 1
 
-    print(f"🚀 Starting TWO-STAGE categorization of {len(products)} products")
-    print(f"   Model: {model_id}, batch size: {batch_size}, concurrency: {concurrency}")
-    print(f"   Rate limit budget: {rate_limiter.rpm_limit:,} RPM / {rate_limiter.tpm_limit:,} TPM")
-    print()
+    sub_jobs = [(group[i : i + batch_size], mc) for mc, group in by_main.items() for i in range(0, len(group), batch_size)]
+    sub_cats, sub_fail = await _run_stage(sub_jobs, len(products), concurrency, "sub", lambda b, mc: categorize_batch_sub_category(b, mc, client, model_id, _estimate_tokens(b, 350)))
 
-    batches = [
-        products[i : i + batch_size] for i in range(0, len(products), batch_size)
-    ]
-    semaphore = asyncio.Semaphore(concurrency)
-    completed = 0
-    start_time = time.time()
-    failures = {"main": 0, "sub": 0}
-
-    # Stage 1: Main categories
-    print("📍 Stage 1: Categorizing main categories...")
-    main_categorizations: dict = {}
-
-    async def process_main_batch(batch_idx: int, batch: List[dict]):
-        nonlocal completed
-        async with semaphore:
-            estimated_tokens = estimate_tokens_main_category(batch)
-            try:
-                main_cats = await categorize_batch_main_category(
-                    batch, client, model_id, estimated_tokens
-                )
-            except Exception as exc:  # noqa: BLE001 - one bad batch must not kill the run
-                failures["main"] += len(batch)
-                completed += len(batch)
-                print(f"   x main batch failed ({len(batch)} products, left for retry): {exc}")
-                return
-            for product, cat in zip(batch, main_cats):
-                main_categorizations[product["id"]] = cat
-            failures["main"] += sum(1 for cat in main_cats if cat is None)
-            completed += len(batch)
-            elapsed = time.time() - start_time
-            rate = completed / elapsed if elapsed > 0 else 0
-            print(
-                f"   {completed:,}/{len(products):,} ({completed * 100 // len(products)}%) | {rate:.1f} products/sec"
-            )
-
-    tasks = [process_main_batch(i, batch) for i, batch in enumerate(batches)]
-    await asyncio.gather(*tasks)
-
-    # Stage 2: Group by main category and categorize subcategories
-    print("\n📍 Stage 2: Categorizing subcategories...")
-    completed = 0
-    products_by_main_cat = {}
-    for product in products:
-        main_result = main_categorizations.get(product["id"])
-        if main_result is None:
-            continue
-        main_cat = main_result.main_category
-        if main_cat not in products_by_main_cat:
-            products_by_main_cat[main_cat] = []
-        products_by_main_cat[main_cat].append(product)
-
-    all_sub_results: dict = {}
-
-    async def process_sub_batch(batch_idx: int, batch: List[dict], main_cat: str):
-        nonlocal completed
-        start_sub = time.time()
-        async with semaphore:
-            estimated_tokens = estimate_tokens_sub_category(batch)
-            try:
-                sub_cats = await categorize_batch_sub_category(
-                    batch, main_cat, client, model_id, estimated_tokens
-                )
-            except Exception as exc:  # noqa: BLE001 - one bad batch must not kill the run
-                failures["sub"] += len(batch)
-                completed += len(batch)
-                print(f"   x sub batch failed ({main_cat}, {len(batch)} products, left for retry): {exc}")
-                return
-            for product, cat in zip(batch, sub_cats):
-                all_sub_results[product["id"]] = cat
-            failures["sub"] += sum(1 for cat in sub_cats if cat is None)
-            completed += len(batch)
-            elapsed = time.time() - start_sub
-            rate = completed / elapsed if elapsed > 0 else 0
-            print(
-                f"   {completed:,}/{len(products):,} ({completed * 100 // len(products)}%) | {rate:.1f} products/sec"
-            )
-
-    tasks = []
-    for main_cat, products_in_cat in products_by_main_cat.items():
-        sub_batches = [
-            products_in_cat[i : i + batch_size]
-            for i in range(0, len(products_in_cat), batch_size)
-        ]
-        for batch_idx, batch in enumerate(sub_batches):
-            tasks.append(process_sub_batch(batch_idx, batch, main_cat))
-
-    await asyncio.gather(*tasks)
-
-    # Combine results. Products missing either stage keep no categorization, so
-    # they stay in the queue for the next run instead of being stored as 0.0.
     categorized = 0
-    for product in products:
-        main_result = main_categorizations.get(product["id"])
-        sub_result = all_sub_results.get(product["id"])
-        if main_result is None or sub_result is None:
+    for p in products:
+        m, s = main_cats.get(p["id"]), sub_cats.get(p["id"])
+        if m is None or s is None or m.main_category not in CATEGORIES or s.sub_category not in CATEGORIES[m.main_category]:
+            if m is not None and s is not None:
+                sub_fail += 1
             continue
-        product["categorization"] = ProductCategory(
-            main_category=main_result.main_category,
-            sub_category=sub_result.sub_category,
-            main_confidence=main_result.confidence,
-            sub_confidence=sub_result.confidence,
-        ).model_dump()
+        p["categorization"] = ProductCategory(main_category=m.main_category, sub_category=s.sub_category, main_confidence=m.confidence, sub_confidence=s.confidence).model_dump()
         categorized += 1
 
-    failed = len(products) - categorized
-    elapsed = time.time() - start_time
-    stats = rate_limiter.get_stats()
-
-    print()
-    print("=" * 70)
-    print(f"✅ Categorization complete!")
-    print(f"   Total products: {len(products):,}")
-    print(f"   Categorized: {categorized:,}")
-    print(f"   Failed (left for retry): {failed:,} "
-          f"(main stage: {failures['main']:,}, sub stage: {failures['sub']:,})")
-    print(f"   Total time: {elapsed / 60:.2f} minutes")
-    print(f"   Average rate: {len(products) / elapsed:.1f} products/sec")
-    print(f"   Total API requests: {stats['total_requests']:,}")
-    print(f"   Total tokens used: {stats['total_tokens']:,}")
-    print(f"   Budget used: {stats['rpm_limit']:,} RPM / {stats['tpm_limit']:,} TPM")
-    print("=" * 70)
-
+    elapsed, stats = max(time.time() - started, 1e-6), rate_limiter.get_stats()
+    print(f"\nCategorization complete: {categorized:,}/{len(products):,} categorized, {len(products) - categorized:,} failed (main={main_fail:,}, sub={sub_fail:,}) in {elapsed / 60:.2f}m | API requests={stats['total_requests']:,}, tokens={stats['total_tokens']:,}")
     return products
 
 
@@ -381,81 +164,29 @@ async def main():
     parser.add_argument("--concurrency", type=int, default=128)
     parser.add_argument("--model", type=str, default=DEFAULT_MODEL)
     args = parser.parse_args()
-
-    # Windows consoles default to cp1252; Macedonian output and symbols need UTF-8.
     try:
         sys.stdout.reconfigure(encoding="utf-8")
         sys.stderr.reconfigure(encoding="utf-8")
     except (AttributeError, OSError):
         pass
-
-    gemini_api_key = os.getenv("GOOGLE_API_KEY")
-    if not gemini_api_key:
-        print("❌ ERROR: GOOGLE_API_KEY not found!")
+    if not (gemini_api_key := os.getenv("GOOGLE_API_KEY")):
+        print("ERROR: GOOGLE_API_KEY not found.")
         return
-
     db = connect_to_db()
-
     products = load_products_to_categorize(db, limit=args.limit)
-
     if not products:
-        print("✅ No products need categorization!")
+        print("No products need categorization.")
         db.close()
         return
-
-    categorized_products = await categorize_all_products(
-        products,
-        batch_size=args.batch_size,
-        concurrency=args.concurrency,
-        gemini_api_key=gemini_api_key,
-        model_id=args.model,
-    )
-
-    # Failed products have no ``categorization`` key; never write partial or
-    # invented results, so the next run picks them up again.
-    successful = [p for p in categorized_products if p.get("categorization")]
-    failed = len(categorized_products) - len(successful)
-
-    if successful:
+    categorized_products = await categorize_all_products(products, batch_size=args.batch_size, concurrency=args.concurrency, gemini_api_key=gemini_api_key, model_id=args.model)
+    if successful := [p for p in categorized_products if p.get("categorization")]:
         save_categorizations_to_db(db, successful)
     else:
-        print("\n⚠️  Nothing categorized — database left untouched.")
-
-    print("\n📈 Categorization Quality Analysis:")
-    confidence_ranges = {
-        "High (0.9-1.0)": 0,
-        "Good (0.7-0.89)": 0,
-        "Medium (0.5-0.69)": 0,
-        "Low (<0.5)": 0,
-    }
-
-    for p in successful:
+        print("\nNothing categorized; database left untouched.")
+    for i, p in enumerate(successful[:10], 1):
         cat = p["categorization"]
-        sub_conf = cat.get("sub_confidence", 0)
-
-        if sub_conf >= 0.9:
-            confidence_ranges["High (0.9-1.0)"] += 1
-        elif sub_conf >= 0.7:
-            confidence_ranges["Good (0.7-0.89)"] += 1
-        elif sub_conf >= 0.5:
-            confidence_ranges["Medium (0.5-0.69)"] += 1
-        else:
-            confidence_ranges["Low (<0.5)"] += 1
-
-    total = len(successful) or 1
-    for range_name, count in confidence_ranges.items():
-        print(f"    {range_name}: {count:,} ({count / total * 100:.1f}%)")
-    print(f"    Failed / not stored: {failed:,} ({failed / len(categorized_products) * 100:.1f}%)")
-
-    print("\n📋 Sample categorizations:")
-    for i, p in enumerate(successful[:20]):
-        cat = p["categorization"]
-        print(f"\n{i + 1}. {p['name'][:60]}")
-        print(f"   → {cat['main_category']} / {cat['sub_category']}")
-        print(f"   Confidence: {cat.get('sub_confidence', 0):.2f}")
-
+        print(f"{i}. {p['name'][:60]} -> {cat['main_category']} / {cat['sub_category']} ({cat.get('sub_confidence', 0):.2f})")
     db.close()
-    print("\n✅ All done!")
 
 
 if __name__ == "__main__":

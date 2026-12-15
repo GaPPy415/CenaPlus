@@ -1,16 +1,5 @@
-"""Елида — price list on the proverkanaceni.mk platform."""
-
 from backend.data.scrapers.proverkanaceni_platform import ProverkanaceniScraper
-
 MARKET_NAME = "elida"
-
-
 class ElidaScraper(ProverkanaceniScraper):
-    market = MARKET_NAME
-    base_url = "https://elida.proverkanaceni.mk/"
-    market_workers = 4
-    page_workers = 4
-
-
-if __name__ == "__main__":
-    raise SystemExit(ElidaScraper().run())
+    market, base_url, market_workers, page_workers = MARKET_NAME, "https://elida.proverkanaceni.mk/", 4, 4
+if __name__ == "__main__": raise SystemExit(ElidaScraper().run())

@@ -18,28 +18,15 @@ describe("ThemeToggle", () => {
 
     const moon = container.querySelector("svg.lucide-moon");
     const sun = container.querySelector("svg.lucide-sun");
-
-    expect(moon).not.toBeNull();
-    expect(sun).not.toBeNull();
-
-    // Light mode: Moon is visible (action: switch to dark), Sun is hidden.
     expect(moon?.getAttribute("class")).toContain("scale-100");
     expect(moon?.getAttribute("class")).toContain("dark:scale-0");
-
-    // Dark mode: Sun is visible (action: switch to light), Moon is hidden.
     expect(sun?.getAttribute("class")).toContain("scale-0");
     expect(sun?.getAttribute("class")).toContain("dark:scale-100");
 
     const button = screen.getByRole("button", { name: "Промени тема" });
-
     fireEvent.click(button);
-    await waitFor(() => {
-      expect(document.documentElement.classList.contains("dark")).toBe(true);
-    });
-
+    await waitFor(() => expect(document.documentElement.classList.contains("dark")).toBe(true));
     fireEvent.click(button);
-    await waitFor(() => {
-      expect(document.documentElement.classList.contains("dark")).toBe(false);
-    });
+    await waitFor(() => expect(document.documentElement.classList.contains("dark")).toBe(false));
   });
 });

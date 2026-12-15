@@ -3,7 +3,6 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { ThemeProvider } from "next-themes";
-
 import { CartProvider } from "@/context/CartContext";
 import Header from "@/components/Header";
 import Manufacturers from "@/pages/Manufacturers";
@@ -14,9 +13,7 @@ const LocationEcho = () => {
 };
 
 const renderWithApp = (initialEntry: string) => {
-  const qc = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
       <ThemeProvider attribute="class" defaultTheme="light">
@@ -36,26 +33,10 @@ const renderWithApp = (initialEntry: string) => {
 };
 
 const MOCK_MANUFACTURERS = {
-  total: 2,
-  page: 1,
-  per_page: 48,
+  total: 2, page: 1, per_page: 48,
   data: [
-    {
-      name: "нивеа",
-      display_name: "Нивеа",
-      logo: "/api/images/abc",
-      groups: 882,
-      categories: 2,
-      markets: 12,
-    },
-    {
-      name: "подравка",
-      display_name: "Подравка",
-      logo: null,
-      groups: 365,
-      categories: 8,
-      markets: 12,
-    },
+    { name: "нивеа", display_name: "Нивеа", logo: "/api/images/abc", groups: 882, categories: 2, markets: 12 },
+    { name: "подравка", display_name: "Подравка", logo: null, groups: 365, categories: 8, markets: 12 },
   ],
 };
 
@@ -63,11 +44,7 @@ describe("Header manufacturers dropdown and /manufacturers directory", () => {
   const originalFetch = globalThis.fetch;
 
   beforeEach(() => {
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => MOCK_MANUFACTURERS,
-    } as Response);
+    globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => MOCK_MANUFACTURERS } as Response);
   });
 
   afterEach(() => {
@@ -75,11 +52,9 @@ describe("Header manufacturers dropdown and /manufacturers directory", () => {
     vi.restoreAllMocks();
   });
 
-  it("opens top-manufacturers dropdown on button click and navigates to /manufacturers via view-all link", async () => {
+  it("opens top-manufacturers dropdown and navigates to /manufacturers", async () => {
     renderWithApp("/");
-
-    const toggleBtn = screen.getByRole("button", { name: "Производители" });
-    fireEvent.click(toggleBtn);
+    fireEvent.click(screen.getByRole("button", { name: "Производители" }));
 
     await waitFor(() => {
       expect(screen.getByText("Најголеми производители")).toBeInTheDocument();
@@ -87,9 +62,7 @@ describe("Header manufacturers dropdown and /manufacturers directory", () => {
       expect(screen.getByText("Подравка")).toBeInTheDocument();
     });
 
-    const allLink = screen.getByRole("link", { name: /Прикажи ги сите производители/i });
-    fireEvent.click(allLink);
-
+    fireEvent.click(screen.getByRole("link", { name: /Прикажи ги сите производители/i }));
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "Производители", level: 1 })).toBeInTheDocument();
     });
@@ -97,19 +70,14 @@ describe("Header manufacturers dropdown and /manufacturers directory", () => {
 
   it("lists all manufacturers on /manufacturers and opens ManufacturerView on card click", async () => {
     renderWithApp("/manufacturers");
-
     await waitFor(() => {
       expect(screen.getByText("Нивеа")).toBeInTheDocument();
       expect(screen.getByText("Подравка")).toBeInTheDocument();
     });
 
-    const podravkaCard = screen.getByRole("link", { name: /Подравка/i });
-    fireEvent.click(podravkaCard);
-
+    fireEvent.click(screen.getByRole("link", { name: /Подравка/i }));
     await waitFor(() => {
-      expect(screen.getByTestId("loc").textContent).toBe(
-        `/manufacturer?manufacturer_name=${encodeURIComponent("подравка")}`
-      );
+      expect(screen.getByTestId("loc").textContent).toBe(`/manufacturer?manufacturer_name=${encodeURIComponent("подравка")}`);
     });
   });
 });

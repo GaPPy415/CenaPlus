@@ -14,28 +14,14 @@ const ManufacturerView = lazy(() => import("./pages/ManufacturerView"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
 const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 5 * 60 * 1000,
-      gcTime: 15 * 60 * 1000,
-      retry: 1,
-      refetchOnWindowFocus: false,
-    },
-  },
+  defaultOptions: { queries: { staleTime: 5 * 60 * 1000, gcTime: 15 * 60 * 1000, retry: 1, refetchOnWindowFocus: false } },
 });
 
 const ScrollToTop = () => {
   const { pathname, search } = useLocation();
-  const params = new URLSearchParams(search);
-  const category = params.get("category");
-  const sub = params.get("sub");
-  const groupId = params.get("g_id");
-  const manufacturer = params.get("manufacturer_name");
-  const query = params.get("q");
-
-  useEffect(() => {
-    window.scrollTo(0, 0);
-  }, [pathname, category, sub, groupId, manufacturer, query]);
+  const p = new URLSearchParams(search);
+  const key = [pathname, p.get("category"), p.get("sub"), p.get("g_id"), p.get("manufacturer_name"), p.get("q")].join("|");
+  useEffect(() => window.scrollTo(0, 0), [key]);
   return null;
 };
 
@@ -52,7 +38,7 @@ const App = () => (
       <CartProvider>
         <BrowserRouter>
           <ScrollToTop />
-          <div className="min-h-screen flex flex-col">
+          <div className="flex min-h-screen flex-col">
             <Header />
             <div className="flex-1">
               <Suspense fallback={<PageFallback />}>

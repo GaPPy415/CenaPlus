@@ -2,64 +2,32 @@ import { Link } from "react-router-dom";
 import { Github } from "lucide-react";
 import BrandLogo from "@/components/BrandLogo";
 
-const REPO_URL = "https://github.com/GaPPy415/CenaPlus";
-
-const POPULAR_CATEGORIES = [
-  "Млечни производи",
-  "Овошје и зеленчук",
-  "Месо и ладна трпеза",
-  "Пекара",
-  "Топли пијалоци",
-  "Домашна хемија",
-];
-
-const linkClass =
-  "rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const POPULAR_CATEGORIES = ["Млечни производи", "Овошје и зеленчук", "Месо и ладна трпеза", "Пекара", "Топли пијалоци", "Домашна хемија"];
+const linkClass = "rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 const Footer = () => (
   <footer className="mt-16 border-t border-border bg-card">
     <div className="container mx-auto grid max-w-6xl gap-8 px-4 py-10 text-sm sm:grid-cols-2 lg:grid-cols-3">
       <div className="space-y-3">
         <BrandLogo />
-        <p className="max-w-xs text-muted-foreground">
-          Споредуваме цени од јавните ценовници на македонските маркети. Податоците се освежуваат секој ден.
-        </p>
+        <p className="max-w-xs text-muted-foreground">Споредуваме цени од јавните ценовници на македонските маркети. Податоците се освежуваат секој ден.</p>
       </div>
-
       <nav aria-labelledby="footer-categories">
-        <h2 id="footer-categories" className="mb-3 font-heading text-base font-bold">
-          Популарни категории
-        </h2>
+        <h2 id="footer-categories" className="mb-3 font-heading text-base font-bold">Популарни категории</h2>
         <ul className="space-y-2">
           {POPULAR_CATEGORIES.map((c) => (
-            <li key={c}>
-              <Link to={`/?category=${encodeURIComponent(c)}`} className={linkClass}>
-                {c}
-              </Link>
-            </li>
+            <li key={c}><Link to={`/?category=${encodeURIComponent(c)}`} className={linkClass}>{c}</Link></li>
           ))}
         </ul>
       </nav>
-
       <nav aria-labelledby="footer-links">
-        <h2 id="footer-links" className="mb-3 font-heading text-base font-bold">
-          Корисни врски
-        </h2>
+        <h2 id="footer-links" className="mb-3 font-heading text-base font-bold">Корисни врски</h2>
         <ul className="space-y-2">
+          <li><Link to="/" className={linkClass}>Почетна</Link></li>
+          <li><Link to="/manufacturers" className={linkClass}>Производители</Link></li>
           <li>
-            <Link to="/" className={linkClass}>
-              Почетна
-            </Link>
-          </li>
-          <li>
-            <Link to="/manufacturers" className={linkClass}>
-              Производители
-            </Link>
-          </li>
-          <li>
-            <a href={REPO_URL} target="_blank" rel="noopener noreferrer" className={`${linkClass} inline-flex items-center gap-2`}>
-              <Github className="h-4 w-4" aria-hidden="true" />
-              GitHub
+            <a href="https://github.com/GaPPy415/CenaPlus" target="_blank" rel="noopener noreferrer" className={`${linkClass} inline-flex items-center gap-2`}>
+              <Github className="h-4 w-4" aria-hidden="true" /> GitHub
             </a>
           </li>
         </ul>
