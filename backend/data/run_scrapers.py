@@ -1,5 +1,11 @@
 from __future__ import annotations
-import argparse, json, os, subprocess, sys, threading, time
+import argparse
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
@@ -9,119 +15,260 @@ PROJECT_ROOT = str(Path(__file__).resolve().parents[2])
 PARTIAL_FAILURE_EXIT_CODE = 3
 DEFAULT_TIMEOUT_SECONDS = 900
 
-def timestamp() -> str: return datetime.now().strftime("%Y%m%d-%H%M%S")
-def find_scraper_scripts(scraper_dir: Path) -> list[Path]: return sorted(scraper_dir.glob("*_scraper.py"), key=lambda p: p.name.lower())
+
+def timestamp() -> str:
+    return datetime.now().strftime("%Y%m%d-%H%M%S")
+
+
+def find_scraper_scripts(scraper_dir: Path) -> list[Path]:
+    return sorted(scraper_dir.glob("*_scraper.py"), key=lambda p: p.name.lower())
+
 
 def run_script(
-    script_path: Path, logs_dir: Path, stream: bool = True, force: bool = False,
-    timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS, allow_insecure_ssl: str | None = None,
+    script_path: Path,
+    logs_dir: Path,
+    stream: bool = True,
+    force: bool = False,
+    timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
+    allow_insecure_ssl: str | None = None,
 ) -> dict[str, Any]:
-    start, log_path = time.perf_counter(), logs_dir / f"{script_path.stem}-{timestamp()}.log"
+    start = time.perf_counter()
+    log_path = logs_dir / f"{script_path.stem}-{timestamp()}.log"
     logs_dir.mkdir(parents=True, exist_ok=True)
     result: dict[str, Any] = {
-        "script": str(script_path), "name": script_path.name,
+        "script": str(script_path),
+        "name": script_path.name,
         "start": datetime.now().isoformat(timespec="seconds"),
-        "end": None, "duration_seconds": None, "exit_code": None, "status": None, "log_file": str(log_path),
+        "end": None,
+        "duration_seconds": None,
+        "exit_code": None,
+        "status": None,
+        "log_file": str(log_path),
     }
     with open(log_path, "w", encoding="utf-8", errors="replace") as log:
-        log.write(f"=== Running {script_path.name} ({result['start']}) ===\n"); log.flush()
-        env = dict(os.environ, PYTHONPATH=os.pathsep.join([PROJECT_ROOT, str(script_path.parent)]),
-                   PYTHONIOENCODING="utf-8", CENAPLUS_SKIP_VIEW_REFRESH="1")
-        if force: env["CENAPLUS_FORCE_SCRAPE"] = "1"
-        if allow_insecure_ssl is not None: env["CENAPLUS_ALLOW_INSECURE_SSL"] = allow_insecure_ssl
-        timed_out, timer, proc = threading.Event(), None, None
+        log.write(f"=== Running {script_path.name} ({result['start']}) ===\n")
+        log.flush()
+        env = dict(
+            os.environ,
+            PYTHONPATH=os.pathsep.join([PROJECT_ROOT, str(script_path.parent)]),
+            PYTHONIOENCODING="utf-8",
+            CENAPLUS_SKIP_VIEW_REFRESH="1",
+        )
+        if force:
+            env["CENAPLUS_FORCE_SCRAPE"] = "1"
+        if allow_insecure_ssl is not None:
+            env["CENAPLUS_ALLOW_INSECURE_SSL"] = allow_insecure_ssl
+        timed_out = threading.Event()
+        timer = None
+        proc = None
         try:
             proc = subprocess.Popen(
-                [sys.executable, str(script_path)], cwd=str(script_path.parent), env=env,
-                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+                [sys.executable, str(script_path)],
+                cwd=str(script_path.parent),
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
             )
             if timeout_seconds and timeout_seconds > 0:
+
                 def _kill():
                     timed_out.set()
-                    try: proc.kill()
-                    except OSError: pass
-                timer = threading.Timer(timeout_seconds, _kill); timer.daemon = True; timer.start()
+                    try:
+                        proc.kill()
+                    except OSError:
+                        pass
+
+                timer = threading.Timer(timeout_seconds, _kill)
+                timer.daemon = True
+                timer.start()
             assert proc.stdout is not None
             for line in proc.stdout:
                 log.write(line)
-                if stream: print(f"[{script_path.name}] {line}", end="")
+                if stream:
+                    print(f"[{script_path.name}] {line}", end="")
             proc.wait()
             if timed_out.is_set():
                 exit_code = 124
-                msg = f"TIMEOUT: killed {script_path.name} after {timeout_seconds}s\n"; log.write(msg)
-                if stream: print(f"[{script_path.name}] {msg}", end="")
-            else: exit_code = proc.returncode
+                msg = f"TIMEOUT: killed {script_path.name} after {timeout_seconds}s\n"
+                log.write(msg)
+                if stream:
+                    print(f"[{script_path.name}] {msg}", end="")
+            else:
+                exit_code = proc.returncode
         except Exception as e:
-            exit_code = 1; err = f"Exception while running {script_path.name}: {e}\n"; log.write(err)
-            if stream: print(f"[{script_path.name}] {err}", end="")
+            exit_code = 1
+            err = f"Exception while running {script_path.name}: {e}\n"
+            log.write(err)
+            if stream:
+                print(f"[{script_path.name}] {err}", end="")
         finally:
-            if timer is not None: timer.cancel()
-            if proc is not None and proc.stdout is not None: proc.stdout.close()
+            if timer is not None:
+                timer.cancel()
+            if proc is not None and proc.stdout is not None:
+                proc.stdout.close()
     result["end"] = datetime.now().isoformat(timespec="seconds")
     result["duration_seconds"] = round(time.perf_counter() - start, 2)
     result["exit_code"] = exit_code
-    result["status"] = "timeout" if timed_out.is_set() else ("passed" if exit_code == 0 else "failed")
+    result["status"] = (
+        "timeout" if timed_out.is_set() else ("passed" if exit_code == 0 else "failed")
+    )
     return result
 
+
 def run_parallel(
-    scripts: list[Path], logs_dir: Path, max_workers: int, force: bool = False,
-    timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS, allow_insecure_ssl: str | None = None,
+    scripts: list[Path],
+    logs_dir: Path,
+    max_workers: int,
+    force: bool = False,
+    timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
+    allow_insecure_ssl: str | None = None,
 ) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     print(f"Running {len(scripts)} scripts in parallel ({max_workers} workers)...")
     with ThreadPoolExecutor(max_workers=max_workers) as ex:
-        futs = {ex.submit(run_script, p, logs_dir, False, force, timeout_seconds, allow_insecure_ssl): p for p in scripts}
+        futs = {
+            ex.submit(
+                run_script,
+                p,
+                logs_dir,
+                False,
+                force,
+                timeout_seconds,
+                allow_insecure_ssl,
+            ): p
+            for p in scripts
+        }
         for fut in as_completed(futs):
             p = futs[fut]
-            try: res = fut.result()
+            try:
+                res = fut.result()
             except Exception as e:
-                res = {"script": str(p), "name": p.name, "start": None, "end": None, "duration_seconds": None,
-                       "exit_code": 1, "status": "failed", "error": str(e), "log_file": str(logs_dir / f"{p.stem}-{timestamp()}.log")}
+                res = {
+                    "script": str(p),
+                    "name": p.name,
+                    "start": None,
+                    "end": None,
+                    "duration_seconds": None,
+                    "exit_code": 1,
+                    "status": "failed",
+                    "error": str(e),
+                    "log_file": str(logs_dir / f"{p.stem}-{timestamp()}.log"),
+                }
             results.append(res)
-            print(f"Finished {p.name}: {res['status']} in {res.get('duration_seconds')}s")
+            print(
+                f"Finished {p.name}: {res['status']} in {res.get('duration_seconds')}s"
+            )
     return results
 
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run all scraper scripts with logging and summary.")
-    parser.add_argument("--scrapers-dir", default=str(Path(__file__).parent / "scrapers"), help="Path to scrapers folder")
-    parser.add_argument("--logs-dir", default=str(Path(__file__).parent / "logs"), help="Where to store logs")
-    parser.add_argument("--parallel", type=int, default=0, help="Run in parallel with N workers (0 = sequential)")
-    parser.add_argument("--dry-run", action="store_true", help="List scripts without executing")
-    parser.add_argument("--no-refresh", action="store_true", help="Skip refreshing API materialized views")
-    parser.add_argument("--force", action="store_true", help="Ignore source freshness markers")
-    parser.add_argument("--allow-insecure-ssl", nargs="?", const="1", default=None, metavar="MARKETS", help="Accept invalid TLS certs on SSLError")
-    parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT_SECONDS, help="Max seconds per scraper (0 = no limit)")
+    parser = argparse.ArgumentParser(
+        description="Run all scraper scripts with logging and summary."
+    )
+    parser.add_argument(
+        "--scrapers-dir",
+        default=str(Path(__file__).parent / "scrapers"),
+        help="Path to scrapers folder",
+    )
+    parser.add_argument(
+        "--logs-dir",
+        default=str(Path(__file__).parent / "logs"),
+        help="Where to store logs",
+    )
+    parser.add_argument(
+        "--parallel",
+        type=int,
+        default=0,
+        help="Run in parallel with N workers (0 = sequential)",
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true", help="List scripts without executing"
+    )
+    parser.add_argument(
+        "--no-refresh",
+        action="store_true",
+        help="Skip refreshing API materialized views",
+    )
+    parser.add_argument(
+        "--force", action="store_true", help="Ignore source freshness markers"
+    )
+    parser.add_argument(
+        "--allow-insecure-ssl",
+        nargs="?",
+        const="1",
+        default=None,
+        metavar="MARKETS",
+        help="Accept invalid TLS certs on SSLError",
+    )
+    parser.add_argument(
+        "--timeout",
+        type=int,
+        default=DEFAULT_TIMEOUT_SECONDS,
+        help="Max seconds per scraper (0 = no limit)",
+    )
     args = parser.parse_args()
-    scraper_dir, logs_dir = Path(args.scrapers_dir).resolve(), Path(args.logs_dir).resolve()
-    if not scraper_dir.exists(): print(f"Scraper directory not found: {scraper_dir}"); return 2
+    scraper_dir = Path(args.scrapers_dir).resolve()
+    logs_dir = Path(args.logs_dir).resolve()
+    if not scraper_dir.exists():
+        print(f"Scraper directory not found: {scraper_dir}")
+        return 2
     scripts = find_scraper_scripts(scraper_dir)
-    if not scripts: print("No scraper scripts found."); return 1
+    if not scripts:
+        print("No scraper scripts found.")
+        return 1
     print("Discovered scripts:")
-    for p in scripts: print(f" - {p.name}")
-    if args.dry_run: print("Dry-run mode: not executing any scripts."); return 0
+    for p in scripts:
+        print(f" - {p.name}")
+    if args.dry_run:
+        print("Dry-run mode: not executing any scripts.")
+        return 0
     if args.parallel and args.parallel > 1:
-        summary = run_parallel(scripts, logs_dir, args.parallel, args.force, args.timeout, args.allow_insecure_ssl)
+        summary = run_parallel(
+            scripts,
+            logs_dir,
+            args.parallel,
+            args.force,
+            args.timeout,
+            args.allow_insecure_ssl,
+        )
     else:
         summary = []
         for p in scripts:
-            res = run_script(p, logs_dir, True, args.force, args.timeout, args.allow_insecure_ssl)
+            res = run_script(
+                p, logs_dir, True, args.force, args.timeout, args.allow_insecure_ssl
+            )
             summary.append(res)
-            print(f"-> {p.name}: {res['status']} in {res['duration_seconds']}s (log: {res['log_file']})")
+            print(
+                f"-> {p.name}: {res['status']} in {res['duration_seconds']}s (log: {res['log_file']})"
+            )
     logs_dir.mkdir(parents=True, exist_ok=True)
     summary_path = logs_dir / f"run_summary-{timestamp()}.json"
-    with open(summary_path, "w", encoding="utf-8") as f: json.dump(summary, f, ensure_ascii=False, indent=2)
+    with open(summary_path, "w", encoding="utf-8") as f:
+        json.dump(summary, f, ensure_ascii=False, indent=2)
     passed = sum(1 for r in summary if r["status"] == "passed")
     failed = len(summary) - passed
     print("\n=== Summary ===")
-    for r in summary: print(f"{r['name']:<25} {r['status']:<6} {r['duration_seconds']!s:>6}s  log: {r['log_file']}")
-    print(f"Total: {len(summary)}, Passed: {passed}, Failed: {failed}, Accumulated time: {round(sum((r.get('duration_seconds') or 0) for r in summary), 2)}s")
+    for r in summary:
+        print(
+            f"{r['name']:<25} {r['status']:<6} {r['duration_seconds']!s:>6}s  log: {r['log_file']}"
+        )
+    print(
+        f"Total: {len(summary)}, Passed: {passed}, Failed: {failed}, Accumulated time: {round(sum((r.get('duration_seconds') or 0) for r in summary), 2)}s"
+    )
     print(f"Summary file: {summary_path}")
     if passed > 0 and not args.no_refresh:
         from backend.data.db_utils import connect_to_db, refresh_read_views
+
         conn = connect_to_db()
-        try: refresh_read_views(conn)
-        finally: conn.close()
+        try:
+            refresh_read_views(conn)
+        finally:
+            conn.close()
     return 0 if failed == 0 else (PARTIAL_FAILURE_EXIT_CODE if passed > 0 else 1)
+
 
 if __name__ == "__main__":
     sys.exit(main())

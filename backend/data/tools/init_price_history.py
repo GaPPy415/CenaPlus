@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import argparse, time
+import argparse
+import time
 from typing import Any
 from backend.data.db_utils import connect_to_db
 
@@ -15,21 +16,40 @@ ANALYZE_SQL = "ANALYZE public.product_price_history;"
 
 def inspect_price_history(conn) -> dict[str, Any]:
     with conn.cursor() as cur:
-        cur.execute("SELECT to_regclass('public.product_price_history') IS NOT NULL, EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname = 'products_record_price_history'), EXISTS (SELECT 1 FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = 'products' AND t.tgname = 'products_record_price_history_trg' AND NOT t.tgisinternal)")
+        cur.execute(
+            "SELECT to_regclass('public.product_price_history') IS NOT NULL, EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname = 'products_record_price_history'), EXISTS (SELECT 1 FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = 'products' AND t.tgname = 'products_record_price_history_trg' AND NOT t.tgisinternal)"
+        )
         tbl, fn, trg = (bool(x) for x in cur.fetchone())
-        cur.execute("SELECT count(*)::bigint, count(*) FILTER (WHERE price IS NOT NULL)::bigint FROM public.products")
+        cur.execute(
+            "SELECT count(*)::bigint, count(*) FILTER (WHERE price IS NOT NULL)::bigint FROM public.products"
+        )
         total, eligible = (int(v) for v in cur.fetchone())
-        existing, pending = (0, eligible)
+        existing = 0
+        pending = eligible
         if tbl:
-            cur.execute("SELECT (SELECT count(*)::bigint FROM public.product_price_history), (SELECT count(*)::bigint FROM public.products p WHERE p.price IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.product_price_history h WHERE h.product_id = p.id))")
+            cur.execute(
+                "SELECT (SELECT count(*)::bigint FROM public.product_price_history), (SELECT count(*)::bigint FROM public.products p WHERE p.price IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.product_price_history h WHERE h.product_id = p.id))"
+            )
             existing, pending = (int(v) for v in cur.fetchone())
-    return {"table_exists": tbl, "function_exists": fn, "trigger_exists": trg, "total_products": total, "eligible_products": eligible, "existing_history_rows": existing, "pending_backfill_rows": pending}
+    return {
+        "table_exists": tbl,
+        "function_exists": fn,
+        "trigger_exists": trg,
+        "total_products": total,
+        "eligible_products": eligible,
+        "existing_history_rows": existing,
+        "pending_backfill_rows": pending,
+    }
 
 
 def apply_price_history(conn) -> dict[str, Any]:
     try:
         with conn.cursor() as cur:
-            for sql in (CREATE_TABLE_SQL, CREATE_TRIGGER_FUNCTION_SQL, CREATE_TRIGGER_SQL):
+            for sql in (
+                CREATE_TABLE_SQL,
+                CREATE_TRIGGER_FUNCTION_SQL,
+                CREATE_TRIGGER_SQL,
+            ):
                 cur.execute(sql)
             cur.execute(BACKFILL_SQL)
             backfilled = max(0, cur.rowcount or 0)
@@ -44,21 +64,37 @@ def apply_price_history(conn) -> dict[str, Any]:
 
 
 def run_init(conn, *, apply: bool = False) -> dict[str, Any]:
-    t0, before = time.perf_counter(), inspect_price_history(conn)
-    print(f"Price history: table={before['table_exists']} fn={before['function_exists']} trg={before['trigger_exists']} | products={before['total_products']:,} eligible={before['eligible_products']:,} existing={before['existing_history_rows']:,} pending={before['pending_backfill_rows']:,}")
+    t0 = time.perf_counter()
+    before = inspect_price_history(conn)
+    print(
+        f"Price history: table={before['table_exists']} fn={before['function_exists']} trg={before['trigger_exists']} | products={before['total_products']:,} eligible={before['eligible_products']:,} existing={before['existing_history_rows']:,} pending={before['pending_backfill_rows']:,}"
+    )
     if not apply:
         print("DRY RUN: nothing written. Re-run with --apply to execute.")
-        return {**before, "applied": False, "backfilled_rows": 0, "total_history_rows": before["existing_history_rows"]}
+        return {
+            **before,
+            "applied": False,
+            "backfilled_rows": 0,
+            "total_history_rows": before["existing_history_rows"],
+        }
     res = apply_price_history(conn)
-    print(f"Applied in {time.perf_counter() - t0:.2f}s (inserted {res['backfilled_rows']:,}; total {res['total_history_rows']:,}).")
+    print(
+        f"Applied in {time.perf_counter() - t0:.2f}s (inserted {res['backfilled_rows']:,}; total {res['total_history_rows']:,})."
+    )
     return {**before, **res}
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="Create product_price_history schema, trigger, and Day-0 backfill.")
+    p = argparse.ArgumentParser(
+        description="Create product_price_history schema, trigger, and Day-0 backfill."
+    )
     g = p.add_mutually_exclusive_group()
-    g.add_argument("--dry-run", action="store_true", help="Inspect state without writing (default)")
-    g.add_argument("--apply", action="store_true", help="Apply DDL and execute Day-0 backfill")
+    g.add_argument(
+        "--dry-run", action="store_true", help="Inspect state without writing (default)"
+    )
+    g.add_argument(
+        "--apply", action="store_true", help="Apply DDL and execute Day-0 backfill"
+    )
     return p
 
 

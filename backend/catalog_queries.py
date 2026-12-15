@@ -5,23 +5,37 @@ from enum import Enum
 
 
 class PerPage(int, Enum):
-    twelve, twenty_four, thirty_six = 12, 24, 36
+    twelve = 12
+    twenty_four = 24
+    thirty_six = 36
 
 
 class SortBy(str, Enum):
-    name, price, discount, discount_amount, markets = "name", "price", "discount", "discount_amount", "markets"
+    name = "name"
+    price = "price"
+    discount = "discount"
+    discount_amount = "discount_amount"
+    markets = "markets"
 
 
 class SearchSortBy(str, Enum):
-    relevance, name, price, discount, discount_amount, markets = "relevance", "name", "price", "discount", "discount_amount", "markets"
+    relevance = "relevance"
+    name = "name"
+    price = "price"
+    discount = "discount"
+    discount_amount = "discount_amount"
+    markets = "markets"
 
 
 class SortDir(str, Enum):
-    asc, desc = "asc", "desc"
+    asc = "asc"
+    desc = "desc"
 
 
 class ManufacturerSortBy(str, Enum):
-    products, name, markets = "products", "name", "markets"
+    products = "products"
+    name = "name"
+    markets = "markets"
 
 
 _MANUFACTURER_ORDER_BY_SQL: dict[ManufacturerSortBy, str] = {
@@ -31,21 +45,46 @@ _MANUFACTURER_ORDER_BY_SQL: dict[ManufacturerSortBy, str] = {
 }
 
 _DEFAULT_SORT_DIR = {
-    SortBy.name: SortDir.asc, SortBy.price: SortDir.asc,
-    SortBy.discount: SortDir.desc, SortBy.discount_amount: SortDir.desc, SortBy.markets: SortDir.desc,
+    SortBy.name: SortDir.asc,
+    SortBy.price: SortDir.asc,
+    SortBy.discount: SortDir.desc,
+    SortBy.discount_amount: SortDir.desc,
+    SortBy.markets: SortDir.desc,
 }
-_DEFAULT_SEARCH_SORT_DIR = {SearchSortBy.relevance: SortDir.desc, **{SearchSortBy(k.value): v for k, v in _DEFAULT_SORT_DIR.items()}}
+_DEFAULT_SEARCH_SORT_DIR = {
+    SearchSortBy.relevance: SortDir.desc,
+    **{SearchSortBy(k.value): v for k, v in _DEFAULT_SORT_DIR.items()},
+}
 
 _ORDER_BY_SQL: dict[tuple[SortBy, SortDir], str] = {
-    (SortBy.name, SortDir.asc): "group_name ASC", (SortBy.name, SortDir.desc): "group_name DESC",
+    (SortBy.name, SortDir.asc): "group_name ASC",
+    (SortBy.name, SortDir.desc): "group_name DESC",
     (SortBy.price, SortDir.asc): "min_price ASC NULLS LAST, group_name ASC",
     (SortBy.price, SortDir.desc): "min_price DESC NULLS LAST, group_name ASC",
-    (SortBy.discount, SortDir.desc): "max_discount_pct DESC NULLS LAST, max_discount_amount DESC NULLS LAST, min_price ASC NULLS LAST, group_name ASC",
-    (SortBy.discount, SortDir.asc): "max_discount_pct ASC NULLS LAST, max_discount_amount ASC NULLS LAST, min_price ASC NULLS LAST, group_name ASC",
-    (SortBy.discount_amount, SortDir.desc): "max_discount_amount DESC NULLS LAST, max_discount_pct DESC NULLS LAST, min_price ASC NULLS LAST, group_name ASC",
-    (SortBy.discount_amount, SortDir.asc): "max_discount_amount ASC NULLS LAST, max_discount_pct ASC NULLS LAST, min_price ASC NULLS LAST, group_name ASC",
-    (SortBy.markets, SortDir.desc): "market_count DESC, min_price ASC NULLS LAST, group_name ASC",
-    (SortBy.markets, SortDir.asc): "market_count ASC, min_price ASC NULLS LAST, group_name ASC",
+    (
+        SortBy.discount,
+        SortDir.desc,
+    ): "max_discount_pct DESC NULLS LAST, max_discount_amount DESC NULLS LAST, min_price ASC NULLS LAST, group_name ASC",
+    (
+        SortBy.discount,
+        SortDir.asc,
+    ): "max_discount_pct ASC NULLS LAST, max_discount_amount ASC NULLS LAST, min_price ASC NULLS LAST, group_name ASC",
+    (
+        SortBy.discount_amount,
+        SortDir.desc,
+    ): "max_discount_amount DESC NULLS LAST, max_discount_pct DESC NULLS LAST, min_price ASC NULLS LAST, group_name ASC",
+    (
+        SortBy.discount_amount,
+        SortDir.asc,
+    ): "max_discount_amount ASC NULLS LAST, max_discount_pct ASC NULLS LAST, min_price ASC NULLS LAST, group_name ASC",
+    (
+        SortBy.markets,
+        SortDir.desc,
+    ): "market_count DESC, min_price ASC NULLS LAST, group_name ASC",
+    (
+        SortBy.markets,
+        SortDir.asc,
+    ): "market_count ASC, min_price ASC NULLS LAST, group_name ASC",
 }
 _SEARCH_ORDER_BY_SQL: dict[tuple[SearchSortBy, SortDir], str] = {
     (SearchSortBy.relevance, SortDir.desc): "similarity DESC, group_name ASC",
@@ -60,7 +99,11 @@ def unwrap_param(value):
 
 def normalize_list_param(raw) -> list[str]:
     unwrapped = unwrap_param(raw)
-    return [item for item in unwrapped if (item or "").strip()] if isinstance(unwrapped, (list, tuple)) else []
+    return (
+        [item for item in unwrapped if (item or "").strip()]
+        if isinstance(unwrapped, (list, tuple))
+        else []
+    )
 
 
 def _parse_enum(value, enum_cls, default):
@@ -71,34 +114,59 @@ def _parse_enum(value, enum_cls, default):
         return default
 
 
-def _resolve_dir_order_by(sort, order, enum_cls, default_sort, default_dirs, sql_map) -> str:
+def _resolve_dir_order_by(
+    sort, order, enum_cls, default_sort, default_dirs, sql_map
+) -> str:
     sb = _parse_enum(sort, enum_cls, default_sort)
     return sql_map[(sb, _parse_enum(order, SortDir, default_dirs[sb]))]
 
 
-def resolve_order_by(sort: SortBy | str | object, order: SortDir | str | None | object) -> str:
-    return _resolve_dir_order_by(sort, order, SortBy, SortBy.name, _DEFAULT_SORT_DIR, _ORDER_BY_SQL)
+def resolve_order_by(
+    sort: SortBy | str | object, order: SortDir | str | None | object
+) -> str:
+    return _resolve_dir_order_by(
+        sort, order, SortBy, SortBy.name, _DEFAULT_SORT_DIR, _ORDER_BY_SQL
+    )
 
 
-def resolve_search_order_by(sort: SearchSortBy | str | object, order: SortDir | str | None | object) -> str:
-    return _resolve_dir_order_by(sort, order, SearchSortBy, SearchSortBy.relevance, _DEFAULT_SEARCH_SORT_DIR, _SEARCH_ORDER_BY_SQL)
+def resolve_search_order_by(
+    sort: SearchSortBy | str | object, order: SortDir | str | None | object
+) -> str:
+    return _resolve_dir_order_by(
+        sort,
+        order,
+        SearchSortBy,
+        SearchSortBy.relevance,
+        _DEFAULT_SEARCH_SORT_DIR,
+        _SEARCH_ORDER_BY_SQL,
+    )
 
 
 def resolve_manufacturer_order_by(sort: ManufacturerSortBy | str | object) -> str:
-    return _MANUFACTURER_ORDER_BY_SQL[_parse_enum(sort, ManufacturerSortBy, ManufacturerSortBy.products)]
+    return _MANUFACTURER_ORDER_BY_SQL[
+        _parse_enum(sort, ManufacturerSortBy, ManufacturerSortBy.products)
+    ]
 
 
 def build_listing_filters(
-    base_clauses: list[str], base_params: list, *, sub_keys: list[str] | None = None,
-    markets: list[str] | None = None, on_sale: bool = False,
+    base_clauses: list[str],
+    base_params: list,
+    *,
+    sub_keys: list[str] | None = None,
+    markets: list[str] | None = None,
+    on_sale: bool = False,
 ) -> tuple[str, list]:
-    clauses, params = list(base_clauses), list(base_params)
+    clauses = list(base_clauses)
+    params = list(base_params)
     if sub_keys:
-        clauses.append("(main_category || '::' || sub_category) = ANY(%s::text[])"); params.append(sub_keys)
+        clauses.append("(main_category || '::' || sub_category) = ANY(%s::text[])")
+        params.append(sub_keys)
     if markets and on_sale:
-        clauses.append("sale_markets && %s::text[]"); params.append(markets)
+        clauses.append("sale_markets && %s::text[]")
+        params.append(markets)
     elif markets:
-        clauses.append("markets && %s::text[]"); params.append(markets)
+        clauses.append("markets && %s::text[]")
+        params.append(markets)
     elif on_sale:
         clauses.append("on_sale = true")
     return " AND ".join(clauses), params
@@ -122,8 +190,11 @@ RESOLVE_MANUFACTURER_SQL = (
 )
 
 
-def match_manufacturer_subcategories(available: list[dict], requested: list[str]) -> tuple[list[str], int]:
-    pairs, plains = set(), set()
+def match_manufacturer_subcategories(
+    available: list[dict], requested: list[str]
+) -> tuple[list[str], int]:
+    pairs = set()
+    plains = set()
     for raw in requested:
         tok = (raw or "").strip()
         if not tok:
@@ -132,9 +203,11 @@ def match_manufacturer_subcategories(available: list[dict], requested: list[str]
             pairs.add(tuple(tok.split("::", 1)))
         else:
             plains.add(tok)
-    matched, total = [], 0
+    matched = []
+    total = 0
     for item in available:
-        mc, sc = item["main_category"], item["sub_category"]
+        mc = item["main_category"]
+        sc = item["sub_category"]
         if (mc, sc) in pairs or sc in plains:
             matched.append(f"{mc}::{sc}")
             total += int(item["count"])

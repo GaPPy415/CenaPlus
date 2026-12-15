@@ -11,9 +11,13 @@ describe("ThemeToggle", () => {
 
   it("shows moon for switching to dark mode and sun for switching to light mode", async () => {
     const { container } = render(
-      <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false}>
+      <ThemeProvider
+        attribute="class"
+        defaultTheme="light"
+        enableSystem={false}
+      >
         <ThemeToggle />
-      </ThemeProvider>
+      </ThemeProvider>,
     );
 
     const moon = container.querySelector("svg.lucide-moon");
@@ -25,8 +29,12 @@ describe("ThemeToggle", () => {
 
     const button = screen.getByRole("button", { name: "Промени тема" });
     fireEvent.click(button);
-    await waitFor(() => expect(document.documentElement.classList.contains("dark")).toBe(true));
+    await waitFor(() =>
+      expect(document.documentElement.classList.contains("dark")).toBe(true),
+    );
     fireEvent.click(button);
-    await waitFor(() => expect(document.documentElement.classList.contains("dark")).toBe(false));
+    await waitFor(() =>
+      expect(document.documentElement.classList.contains("dark")).toBe(false),
+    );
   });
 });

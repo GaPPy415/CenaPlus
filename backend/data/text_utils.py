@@ -1,6 +1,7 @@
 """Shared text normalization helpers used by the API and data pipeline."""
 
-import math, re
+import math
+import re
 from cyrtranslit import to_cyrillic, to_latin
 
 _DECIMAL_RE = re.compile(r"(\d)\s*[.,]\s*(\d)")
@@ -11,23 +12,65 @@ _SEARCH_QTY_RE = re.compile(
     re.IGNORECASE,
 )
 _QTY_UNIT_MAP: dict[str, tuple[str, float, str, str]] = {
-    "g": ("mass_vol", 1.0, "g", "г"), "gr": ("mass_vol", 1.0, "g", "г"), "grs": ("mass_vol", 1.0, "g", "г"),
-    "г": ("mass_vol", 1.0, "g", "г"), "гр": ("mass_vol", 1.0, "g", "г"),
-    "kg": ("mass_vol", 1000.0, "kg", "кг"), "kgs": ("mass_vol", 1000.0, "kg", "кг"), "кг": ("mass_vol", 1000.0, "kg", "кг"),
-    "ml": ("mass_vol", 1.0, "ml", "мл"), "mls": ("mass_vol", 1.0, "ml", "мл"), "мл": ("mass_vol", 1.0, "ml", "мл"),
-    "l": ("mass_vol", 1000.0, "l", "л"), "lt": ("mass_vol", 1000.0, "l", "л"), "л": ("mass_vol", 1000.0, "l", "л"),
-    "лит": ("mass_vol", 1000.0, "l", "л"), "литар": ("mass_vol", 1000.0, "l", "л"), "литри": ("mass_vol", 1000.0, "l", "л"),
-    "pcs": ("pcs", 1.0, "pcs", "пар"), "kom": ("pcs", 1.0, "pcs", "пар"), "par": ("pcs", 1.0, "pcs", "пар"),
-    "ком": ("pcs", 1.0, "pcs", "пар"), "пар": ("pcs", 1.0, "pcs", "пар"), "парчиња": ("pcs", 1.0, "pcs", "пар"), "бр": ("pcs", 1.0, "pcs", "пар"),
+    "g": ("mass_vol", 1.0, "g", "г"),
+    "gr": ("mass_vol", 1.0, "g", "г"),
+    "grs": ("mass_vol", 1.0, "g", "г"),
+    "г": ("mass_vol", 1.0, "g", "г"),
+    "гр": ("mass_vol", 1.0, "g", "г"),
+    "kg": ("mass_vol", 1000.0, "kg", "кг"),
+    "kgs": ("mass_vol", 1000.0, "kg", "кг"),
+    "кг": ("mass_vol", 1000.0, "kg", "кг"),
+    "ml": ("mass_vol", 1.0, "ml", "мл"),
+    "mls": ("mass_vol", 1.0, "ml", "мл"),
+    "мл": ("mass_vol", 1.0, "ml", "мл"),
+    "l": ("mass_vol", 1000.0, "l", "л"),
+    "lt": ("mass_vol", 1000.0, "l", "л"),
+    "л": ("mass_vol", 1000.0, "l", "л"),
+    "лит": ("mass_vol", 1000.0, "l", "л"),
+    "литар": ("mass_vol", 1000.0, "l", "л"),
+    "литри": ("mass_vol", 1000.0, "l", "л"),
+    "pcs": ("pcs", 1.0, "pcs", "пар"),
+    "kom": ("pcs", 1.0, "pcs", "пар"),
+    "par": ("pcs", 1.0, "pcs", "пар"),
+    "ком": ("pcs", 1.0, "pcs", "пар"),
+    "пар": ("pcs", 1.0, "pcs", "пар"),
+    "парчиња": ("pcs", 1.0, "pcs", "пар"),
+    "бр": ("pcs", 1.0, "pcs", "пар"),
 }
 _CYRILLIC_RE = re.compile(r"[\u0400-\u04FF]")
 _LATIN_FOLD_REPLACERS: tuple[tuple[str, str], ...] = (
-    ("dž", "dz"), ("lj", "lj"), ("nj", "nj"), ("sh", "s"), ("ch", "c"), ("zh", "z"),
-    ("gj", "g"), ("dj", "g"), ("kj", "k"), ("š", "s"), ("č", "c"), ("ć", "c"),
-    ("ž", "z"), ("đ", "g"), ("ǵ", "g"), ("ḱ", "k"), ("w", "v"), ("y", "i"), ("x", "ks"), ("q", "k"),
+    ("dž", "dz"),
+    ("lj", "lj"),
+    ("nj", "nj"),
+    ("sh", "s"),
+    ("ch", "c"),
+    ("zh", "z"),
+    ("gj", "g"),
+    ("dj", "g"),
+    ("kj", "k"),
+    ("š", "s"),
+    ("č", "c"),
+    ("ć", "c"),
+    ("ž", "z"),
+    ("đ", "g"),
+    ("ǵ", "g"),
+    ("ḱ", "k"),
+    ("w", "v"),
+    ("y", "i"),
+    ("x", "ks"),
+    ("q", "k"),
 )
 _EXTRA_CYR_TO_LATIN: tuple[tuple[str, str], ...] = (
-    ("ћ", "c"), ("ђ", "g"), ("й", "j"), ("щ", "st"), ("ю", "ju"), ("я", "ja"), ("ъ", "a"), ("ы", "i"), ("э", "e"), ("ё", "e"),
+    ("ћ", "c"),
+    ("ђ", "g"),
+    ("й", "j"),
+    ("щ", "st"),
+    ("ю", "ju"),
+    ("я", "ja"),
+    ("ъ", "a"),
+    ("ы", "i"),
+    ("э", "e"),
+    ("ё", "e"),
 )
 
 
@@ -87,8 +130,18 @@ def extract_search_quantity(raw_query: str) -> tuple[str, dict | None]:
     base_qty = round(num * mult, 3)
     num_str = _format_qty_number(num)
     display = f"{num_str} {mk_unit}" if mk_unit == "пар" else f"{num_str}{mk_unit}"
-    remaining = re.sub(r"\s+", " ", (raw_query[: match.start()] + " " + raw_query[match.end() :]).strip())
-    return remaining, {"value": num, "unit": canon_unit, "base_qty": base_qty, "qty_kind": qty_kind, "display": display}
+    remaining = re.sub(
+        r"\s+",
+        " ",
+        (raw_query[: match.start()] + " " + raw_query[match.end() :]).strip(),
+    )
+    return remaining, {
+        "value": num,
+        "unit": canon_unit,
+        "base_qty": base_qty,
+        "qty_kind": qty_kind,
+        "display": display,
+    }
 
 
 def tokenize_search_query(text: str, *, max_tokens: int = 8) -> list[dict]:
@@ -119,7 +172,15 @@ def tokenize_search_query(text: str, *, max_tokens: int = 8) -> list[dict]:
             cand = lat.replace("k", "c")
             if cand != lat:
                 lat_alt = cand
-        tokens.append({"raw": raw.lower(), "lat": lat, "lat_alt": lat_alt, "cyr": cyr, "has_cyr": has_cyr})
+        tokens.append(
+            {
+                "raw": raw.lower(),
+                "lat": lat,
+                "lat_alt": lat_alt,
+                "cyr": cyr,
+                "has_cyr": has_cyr,
+            }
+        )
         if len(tokens) >= max_tokens:
             break
     return tokens

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-import io, os, unittest
+import io
+import os
+import unittest
 from contextlib import contextmanager, redirect_stdout
 from datetime import date
 from pathlib import Path
@@ -13,11 +15,18 @@ from fastapi.testclient import TestClient
 
 import backend.api as api
 from backend.catalog_queries import (
-    build_listing_filters, match_manufacturer_subcategories,
-    resolve_manufacturer_order_by, resolve_order_by, resolve_search_order_by,
+    build_listing_filters,
+    match_manufacturer_subcategories,
+    resolve_manufacturer_order_by,
+    resolve_order_by,
+    resolve_search_order_by,
 )
 from backend.data.db_utils import connect_to_db, refresh_read_views
-from backend.data.text_utils import extract_search_quantity, to_search_latin, tokenize_search_query
+from backend.data.text_utils import (
+    extract_search_quantity,
+    to_search_latin,
+    tokenize_search_query,
+)
 from backend.data.tools import init_price_history as ph_tool
 from backend.price_history import get_group_price_history
 
@@ -31,37 +40,98 @@ P_KAM = "cccccccc-cccc-4ccc-8ccc-ccccccccccc1"
 
 class _FakeHistoryDB:
     def __init__(self, *, groups=(), products=(), history=()):
-        self.groups, self.products, self.history = set(groups), list(products), list(history)
+        self.groups, self.products, self.history = (
+            set(groups),
+            list(products),
+            list(history),
+        )
         self.executed: list[tuple[str, object]] = []
 
     def cursor(self):
         db = self
+
         class Cur:
-            def __init__(self): self._rows = []
+            def __init__(self):
+                self._rows = []
+
             def execute(self, sql, params=None):
                 db.executed.append((sql, params))
                 q = " ".join(sql.split()).lower()
                 if "from public.groups" in q:
-                    self._rows = [{"?column?": 1}] if str(params[0]) in db.groups else []
+                    self._rows = (
+                        [{"?column?": 1}] if str(params[0]) in db.groups else []
+                    )
                 elif "from public.products" in q:
-                    rows = [dict(p) for p in db.products if str(p["group_id"]) == str(params[0])]
-                    rows.sort(key=lambda p: (0 if p["in_stock"] is True else 1, p["price"] is None, p["price"] or 0, p["market"] or "", str(p["product_id"])))
-                    self._rows = [{k: r[k] for k in ("product_id", "market", "name", "price", "regular_price", "in_stock")} for r in rows]
-                elif "from public.product_price_history" in q and "distinct on (product_id)" in q:
+                    rows = [
+                        dict(p)
+                        for p in db.products
+                        if str(p["group_id"]) == str(params[0])
+                    ]
+                    rows.sort(
+                        key=lambda p: (
+                            0 if p["in_stock"] is True else 1,
+                            p["price"] is None,
+                            p["price"] or 0,
+                            p["market"] or "",
+                            str(p["product_id"]),
+                        )
+                    )
+                    self._rows = [
+                        {
+                            k: r[k]
+                            for k in (
+                                "product_id",
+                                "market",
+                                "name",
+                                "price",
+                                "regular_price",
+                                "in_stock",
+                            )
+                        }
+                        for r in rows
+                    ]
+                elif (
+                    "from public.product_price_history" in q
+                    and "distinct on (product_id)" in q
+                ):
                     in_ids, win_start, anc_ids, anc_cut = params
-                    in_set, anc_set = {str(x) for x in in_ids}, {str(x) for x in anc_ids}
-                    in_win = [dict(r) for r in db.history if str(r["product_id"]) in in_set and r["recorded_date"] >= win_start]
+                    in_set = {str(x) for x in in_ids}
+                    anc_set = {str(x) for x in anc_ids}
+                    in_win = [
+                        dict(r)
+                        for r in db.history
+                        if str(r["product_id"]) in in_set
+                        and r["recorded_date"] >= win_start
+                    ]
                     anc = {}
                     for r in db.history:
                         pid = str(r["product_id"])
-                        if pid in anc_set and r["recorded_date"] < anc_cut and (pid not in anc or r["recorded_date"] > anc[pid]["recorded_date"]):
+                        if (
+                            pid in anc_set
+                            and r["recorded_date"] < anc_cut
+                            and (
+                                pid not in anc
+                                or r["recorded_date"] > anc[pid]["recorded_date"]
+                            )
+                        ):
                             anc[pid] = dict(r)
-                    self._rows = sorted(list(anc.values()) + in_win, key=lambda r: (str(r["product_id"]), r["recorded_date"]))
+                    self._rows = sorted(
+                        list(anc.values()) + in_win,
+                        key=lambda r: (str(r["product_id"]), r["recorded_date"]),
+                    )
                 elif "from public.product_price_history" in q:
                     pset = {str(x) for x in params[0]}
-                    self._rows = sorted([dict(r) for r in db.history if str(r["product_id"]) in pset], key=lambda r: (str(r["product_id"]), r["recorded_date"]))
-            def fetchone(self): return self._rows[0] if self._rows else None
-            def fetchall(self): return list(self._rows)
+                    self._rows = sorted(
+                        [dict(r) for r in db.history if str(r["product_id"]) in pset],
+                        key=lambda r: (str(r["product_id"]), r["recorded_date"]),
+                    )
+
+            def fetchone(self):
+                return self._rows[0] if self._rows else None
+
+            def fetchall(self):
+                return list(self._rows)
+
         return Cur()
 
 
@@ -74,14 +144,23 @@ class SearchAndCatalogTests(unittest.TestCase):
         self.assertEqual(to_search_latin("Млеко 2,8% 1L"), "mleko 2.8% 1l")
 
         rem, qty = extract_search_quantity("бимилк млеко 1л")
-        self.assertEqual((rem, qty["qty_kind"], qty["base_qty"], qty["display"]), ("бимилк млеко", "mass_vol", 1000.0, "1л"))
+        self.assertEqual(
+            (rem, qty["qty_kind"], qty["base_qty"], qty["display"]),
+            ("бимилк млеко", "mass_vol", 1000.0, "1л"),
+        )
         self.assertIsNone(extract_search_quantity("млеко 3.2%")[1])
         self.assertIsNone(extract_search_quantity("млеко 0л")[1])
         huge = "млеко " + "9" * 400 + "л"
         self.assertEqual(extract_search_quantity(huge), (huge, None))
 
-        self.assertEqual([(t["lat"], t["lat_alt"]) for t in tokenize_search_query("coca cola")], [("coca", "koka"), ("cola", "kola")])
-        self.assertEqual([(t["lat"], t["lat_alt"]) for t in tokenize_search_query("кока кола")], [("koka", "coca"), ("kola", "cola")])
+        self.assertEqual(
+            [(t["lat"], t["lat_alt"]) for t in tokenize_search_query("coca cola")],
+            [("coca", "koka"), ("cola", "kola")],
+        )
+        self.assertEqual(
+            [(t["lat"], t["lat_alt"]) for t in tokenize_search_query("кока кола")],
+            [("koka", "coca"), ("kola", "cola")],
+        )
 
     def test_catalog_queries_sorting_and_filters(self):
         self.assertIn("min_price ASC", resolve_order_by("price", None))
@@ -89,12 +168,21 @@ class SearchAndCatalogTests(unittest.TestCase):
         self.assertIn("similarity DESC", resolve_search_order_by("relevance", None))
         self.assertIn("ms.groups DESC", resolve_manufacturer_order_by("products"))
 
-        sql, params = build_listing_filters(["main_category = %s"], ["Пијалоци"], sub_keys=["Пијалоци::Вода"], markets=["vero"], on_sale=True)
+        sql, params = build_listing_filters(
+            ["main_category = %s"],
+            ["Пијалоци"],
+            sub_keys=["Пијалоци::Вода"],
+            markets=["vero"],
+            on_sale=True,
+        )
         self.assertIn("sale_markets && %s::text[]", sql)
         self.assertEqual(params, ["Пијалоци", ["Пијалоци::Вода"], ["vero"]])
 
         keys, total = match_manufacturer_subcategories(
-            [{"main_category": "А", "sub_category": "Б", "count": 4}, {"main_category": "В", "sub_category": "Г", "count": 2}],
+            [
+                {"main_category": "А", "sub_category": "Б", "count": 4},
+                {"main_category": "В", "sub_category": "Г", "count": 2},
+            ],
             ["А::Б", "Г"],
         )
         self.assertEqual((keys, total), (["А::Б", "В::Г"], 6))
@@ -105,40 +193,146 @@ class PriceHistoryAndApiRouteTests(unittest.TestCase):
         return _FakeHistoryDB(
             groups={G1},
             products=[
-                {"product_id": P_REP, "group_id": G1, "market": "reptil", "name": "Кафе", "price": 140, "regular_price": None, "in_stock": True},
-                {"product_id": P_VER1, "group_id": G1, "market": "vero", "name": "Кафе", "price": 150, "regular_price": None, "in_stock": True},
-                {"product_id": P_VER2, "group_id": G1, "market": "vero", "name": "Кафе Пак", "price": 155, "regular_price": 170, "in_stock": True},
-                {"product_id": P_KAM, "group_id": G1, "market": "kam", "name": "Кафе", "price": 130, "regular_price": None, "in_stock": False},
+                {
+                    "product_id": P_REP,
+                    "group_id": G1,
+                    "market": "reptil",
+                    "name": "Кафе",
+                    "price": 140,
+                    "regular_price": None,
+                    "in_stock": True,
+                },
+                {
+                    "product_id": P_VER1,
+                    "group_id": G1,
+                    "market": "vero",
+                    "name": "Кафе",
+                    "price": 150,
+                    "regular_price": None,
+                    "in_stock": True,
+                },
+                {
+                    "product_id": P_VER2,
+                    "group_id": G1,
+                    "market": "vero",
+                    "name": "Кафе Пак",
+                    "price": 155,
+                    "regular_price": 170,
+                    "in_stock": True,
+                },
+                {
+                    "product_id": P_KAM,
+                    "group_id": G1,
+                    "market": "kam",
+                    "name": "Кафе",
+                    "price": 130,
+                    "regular_price": None,
+                    "in_stock": False,
+                },
             ],
             history=[
-                {"product_id": P_REP, "recorded_date": date(2025, 11, 1), "price": 110, "regular_price": None, "in_stock": True},
-                {"product_id": P_REP, "recorded_date": date(2026, 2, 10), "price": 160, "regular_price": None, "in_stock": True},
-                {"product_id": P_REP, "recorded_date": date(2026, 4, 20), "price": 140, "regular_price": 160, "in_stock": True},
-                {"product_id": P_REP, "recorded_date": date(2026, 5, 1), "price": 999, "regular_price": None, "in_stock": False},
-                {"product_id": P_VER1, "recorded_date": date(2026, 1, 5), "price": 150, "regular_price": None, "in_stock": True},
-                {"product_id": P_VER2, "recorded_date": date(2026, 5, 1), "price": 150, "regular_price": None, "in_stock": True},
-                {"product_id": P_KAM, "recorded_date": date(2026, 4, 15), "price": 130, "regular_price": None, "in_stock": True},
+                {
+                    "product_id": P_REP,
+                    "recorded_date": date(2025, 11, 1),
+                    "price": 110,
+                    "regular_price": None,
+                    "in_stock": True,
+                },
+                {
+                    "product_id": P_REP,
+                    "recorded_date": date(2026, 2, 10),
+                    "price": 160,
+                    "regular_price": None,
+                    "in_stock": True,
+                },
+                {
+                    "product_id": P_REP,
+                    "recorded_date": date(2026, 4, 20),
+                    "price": 140,
+                    "regular_price": 160,
+                    "in_stock": True,
+                },
+                {
+                    "product_id": P_REP,
+                    "recorded_date": date(2026, 5, 1),
+                    "price": 999,
+                    "regular_price": None,
+                    "in_stock": False,
+                },
+                {
+                    "product_id": P_VER1,
+                    "recorded_date": date(2026, 1, 5),
+                    "price": 150,
+                    "regular_price": None,
+                    "in_stock": True,
+                },
+                {
+                    "product_id": P_VER2,
+                    "recorded_date": date(2026, 5, 1),
+                    "price": 150,
+                    "regular_price": None,
+                    "in_stock": True,
+                },
+                {
+                    "product_id": P_KAM,
+                    "recorded_date": date(2026, 4, 15),
+                    "price": 130,
+                    "regular_price": None,
+                    "in_stock": True,
+                },
             ],
         )
 
     def test_price_history_carry_forward_all_time_oos_and_ties(self):
-        self.assertIsNone(get_group_price_history(self._sample_db().cursor(), group_id=G_MISS, days=90, today=date(2026, 6, 15)))
-        win = get_group_price_history(self._sample_db().cursor(), group_id=G1, days=90, today=date(2026, 6, 15))
-        self.assertEqual((win["days"], win["window_start"], win["window_end"]), (90, "2026-03-17", "2026-06-15"))
-        self.assertEqual([s["product_id"] for s in win["series"]], [P_REP, P_VER1, P_VER2, P_KAM])
-        self.assertEqual([p["date"] for p in win["series"][0]["points"]], ["2026-02-10", "2026-04-20", "2026-05-01"])
+        self.assertIsNone(
+            get_group_price_history(
+                self._sample_db().cursor(),
+                group_id=G_MISS,
+                days=90,
+                today=date(2026, 6, 15),
+            )
+        )
+        win = get_group_price_history(
+            self._sample_db().cursor(), group_id=G1, days=90, today=date(2026, 6, 15)
+        )
+        self.assertEqual(
+            (win["days"], win["window_start"], win["window_end"]),
+            (90, "2026-03-17", "2026-06-15"),
+        )
+        self.assertEqual(
+            [s["product_id"] for s in win["series"]], [P_REP, P_VER1, P_VER2, P_KAM]
+        )
+        self.assertEqual(
+            [p["date"] for p in win["series"][0]["points"]],
+            ["2026-02-10", "2026-04-20", "2026-05-01"],
+        )
         # OOS point (999) must not pollute max_price (160)
-        self.assertEqual((win["summary"]["min_price"], win["summary"]["min_price_market"]), (130, "kam"))
-        self.assertEqual((win["summary"]["max_price"], win["summary"]["max_price_market"]), (160, "reptil"))
+        self.assertEqual(
+            (win["summary"]["min_price"], win["summary"]["min_price_market"]),
+            (130, "kam"),
+        )
+        self.assertEqual(
+            (win["summary"]["max_price"], win["summary"]["max_price_market"]),
+            (160, "reptil"),
+        )
         self.assertEqual(win["summary"]["changes_count"], 2)
 
-        all_zero = get_group_price_history(self._sample_db().cursor(), group_id=G1, days=0, today=date(2026, 6, 15))
-        all_none = get_group_price_history(self._sample_db().cursor(), group_id=G1, days=None, today=date(2026, 6, 15))
+        all_zero = get_group_price_history(
+            self._sample_db().cursor(), group_id=G1, days=0, today=date(2026, 6, 15)
+        )
+        all_none = get_group_price_history(
+            self._sample_db().cursor(), group_id=G1, days=None, today=date(2026, 6, 15)
+        )
         self.assertEqual(all_zero, all_none)
-        self.assertEqual((all_zero["window_start"], all_zero["summary"]["min_price"]), ("2025-11-01", 110))
+        self.assertEqual(
+            (all_zero["window_start"], all_zero["summary"]["min_price"]),
+            ("2025-11-01", 110),
+        )
 
     def test_init_price_history_schema_alignment_and_dry_run(self):
-        schema = (Path(__file__).resolve().parents[2] / "init" / "00_schema.sql").read_text(encoding="utf-8")
+        schema = (
+            Path(__file__).resolve().parents[2] / "init" / "00_schema.sql"
+        ).read_text(encoding="utf-8")
         self.assertIn("CREATE TABLE IF NOT EXISTS public.product_price_history", schema)
         self.assertIn("products_record_price_history_trg", schema)
 
@@ -163,7 +357,10 @@ class PriceHistoryAndApiRouteTests(unittest.TestCase):
         self.assertEqual(client.get("/images/not-a-sha").status_code, 404)
         r304 = client.get(f"/images/{sha}", headers={"if-none-match": f'"{sha}"'})
         self.assertEqual(r304.status_code, 304)
-        self.assertEqual(r304.headers["content-security-policy"], "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+        self.assertEqual(
+            r304.headers["content-security-policy"],
+            "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+        )
         self.assertEqual(r304.headers["x-content-type-options"], "nosniff")
 
         @contextmanager
@@ -171,11 +368,27 @@ class PriceHistoryAndApiRouteTests(unittest.TestCase):
             yield self._sample_db().cursor()
 
         with mock.patch.object(api, "get_cursor", _fake_cur):
-            self.assertEqual(client.get("/product/history", params={"g_id": G1}).status_code, 200)
-            self.assertEqual(client.get("/product/history", params={"g_id": "bad"}).status_code, 400)
-            self.assertEqual(client.get("/product/history", params={"g_id": G_MISS}).status_code, 404)
-            self.assertEqual(client.get("/product/history", params={"g_id": G1, "days": -1}).status_code, 422)
-            self.assertEqual(client.get("/product/history", params={"g_id": G1, "days": 3651}).status_code, 422)
+            self.assertEqual(
+                client.get("/product/history", params={"g_id": G1}).status_code, 200
+            )
+            self.assertEqual(
+                client.get("/product/history", params={"g_id": "bad"}).status_code, 400
+            )
+            self.assertEqual(
+                client.get("/product/history", params={"g_id": G_MISS}).status_code, 404
+            )
+            self.assertEqual(
+                client.get(
+                    "/product/history", params={"g_id": G1, "days": -1}
+                ).status_code,
+                422,
+            )
+            self.assertEqual(
+                client.get(
+                    "/product/history", params={"g_id": G1, "days": 3651}
+                ).status_code,
+                422,
+            )
             self.assertEqual(api.get_product_history(G1)["days"], 90)
             with self.assertRaises(HTTPException) as ctx:
                 api.get_product_history(G_MISS)

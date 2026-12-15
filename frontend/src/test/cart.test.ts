@@ -1,22 +1,52 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CART_STORAGE_KEY, computeSaleSavings, formatCartAsText, groupItemsByMarket, readStoredCart, type CartItem } from "@/context/CartContext";
+import {
+  CART_STORAGE_KEY,
+  computeSaleSavings,
+  formatCartAsText,
+  groupItemsByMarket,
+  readStoredCart,
+  type CartItem,
+} from "@/context/CartContext";
 import { CATEGORIES } from "@/lib/categories";
-import { ACTIVE_MARKET_KEYS, AISLE_GROUPS, CATEGORY_META } from "@/lib/categoryMeta";
+import {
+  ACTIVE_MARKET_KEYS,
+  AISLE_GROUPS,
+  CATEGORY_META,
+} from "@/lib/categoryMeta";
 
 const createMemoryStorage = (): Storage => {
   const store = new Map<string, string>();
   return {
-    get length() { return store.size; },
+    get length() {
+      return store.size;
+    },
     clear: () => store.clear(),
     getItem: (k: string) => store.get(k) ?? null,
     key: (i: number) => Array.from(store.keys())[i] ?? null,
-    removeItem: (k: string) => { store.delete(k); },
-    setItem: (k: string, v: string) => { store.set(k, String(v)); },
+    removeItem: (k: string) => {
+      store.delete(k);
+    },
+    setItem: (k: string, v: string) => {
+      store.set(k, String(v));
+    },
   };
 };
 
-const product = (id: string, market: string, price: number, regular_price: number | null = null) => ({
-  product_id: id, name: `Производ ${id}`, price, regular_price, singular_price: null, market, in_stock: true, image: null, link: null,
+const product = (
+  id: string,
+  market: string,
+  price: number,
+  regular_price: number | null = null,
+) => ({
+  product_id: id,
+  name: `Производ ${id}`,
+  price,
+  regular_price,
+  singular_price: null,
+  market,
+  in_stock: true,
+  image: null,
+  link: null,
 });
 
 const items: CartItem[] = [
@@ -30,7 +60,15 @@ describe("cart", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("reads legacy entries without groupId and drops invalid ones", () => {
-    localStorage.setItem(CART_STORAGE_KEY, JSON.stringify([{ product: product("a", "vero", 10), quantity: 1 }, { product: {}, quantity: 1 }, { product: product("b", "spar", 20), quantity: 0 }, null]));
+    localStorage.setItem(
+      CART_STORAGE_KEY,
+      JSON.stringify([
+        { product: product("a", "vero", 10), quantity: 1 },
+        { product: {}, quantity: 1 },
+        { product: product("b", "spar", 20), quantity: 0 },
+        null,
+      ]),
+    );
     const stored = readStoredCart();
     expect(stored).toHaveLength(1);
     expect(stored[0].product.product_id).toBe("a");
@@ -40,13 +78,23 @@ describe("cart", () => {
   it("groups by market with subtotal and count", () => {
     const groups = groupItemsByMarket(items);
     expect(groups).toHaveLength(2);
-    expect(groups.find((g) => g.market === "vero")).toMatchObject({ subtotal: 290, count: 5 });
-    expect(groups.find((g) => g.market === "spar")).toMatchObject({ subtotal: 50, count: 1 });
+    expect(groups.find((g) => g.market === "vero")).toMatchObject({
+      subtotal: 290,
+      count: 5,
+    });
+    expect(groups.find((g) => g.market === "spar")).toMatchObject({
+      subtotal: 50,
+      count: 1,
+    });
   });
 
   it("computes sale savings only for discounted items", () => {
     expect(computeSaleSavings(items)).toBe(100);
-    expect(computeSaleSavings([{ product: product("x", "kam", 100, 90), quantity: 2 }])).toBe(0);
+    expect(
+      computeSaleSavings([
+        { product: product("x", "kam", 100, 90), quantity: 2 },
+      ]),
+    ).toBe(0);
   });
 
   it("formats a shareable Macedonian list", () => {
@@ -67,7 +115,9 @@ describe("categoryMeta", () => {
     expect([...grouped].sort()).toEqual([...keys].sort());
     for (const key of keys) {
       expect(CATEGORY_META[key]?.icon).toBeDefined();
-      expect(AISLE_GROUPS.find((g) => g.id === CATEGORY_META[key].aisle)?.categories).toContain(key);
+      expect(
+        AISLE_GROUPS.find((g) => g.id === CATEGORY_META[key].aisle)?.categories,
+      ).toContain(key);
     }
   });
 

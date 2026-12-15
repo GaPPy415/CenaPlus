@@ -1,5 +1,14 @@
 from backend.data.scrapers.proverkanaceni_platform import ProverkanaceniScraper
+
 MARKET_NAME = "zito"
+
+
 class ZitoScraper(ProverkanaceniScraper):
-    market, base_url, market_workers, page_workers = MARKET_NAME, "https://zito.proverkanaceni.mk/", 4, 4
-if __name__ == "__main__": raise SystemExit(ZitoScraper().run())
+    market = MARKET_NAME
+    base_url = "https://zito.proverkanaceni.mk/"
+    market_workers = 4
+    page_workers = 4
+
+
+if __name__ == "__main__":
+    raise SystemExit(ZitoScraper().run())

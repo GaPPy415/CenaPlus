@@ -14,19 +14,37 @@ const ManufacturerView = lazy(() => import("./pages/ManufacturerView"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: 5 * 60 * 1000, gcTime: 15 * 60 * 1000, retry: 1, refetchOnWindowFocus: false } },
+  defaultOptions: {
+    queries: {
+      staleTime: 5 * 60 * 1000,
+      gcTime: 15 * 60 * 1000,
+      retry: 1,
+      refetchOnWindowFocus: false,
+    },
+  },
 });
 
 const ScrollToTop = () => {
   const { pathname, search } = useLocation();
   const p = new URLSearchParams(search);
-  const key = [pathname, p.get("category"), p.get("sub"), p.get("g_id"), p.get("manufacturer_name"), p.get("q")].join("|");
+  const key = [
+    pathname,
+    p.get("category"),
+    p.get("sub"),
+    p.get("g_id"),
+    p.get("manufacturer_name"),
+    p.get("q"),
+  ].join("|");
   useEffect(() => window.scrollTo(0, 0), [key]);
   return null;
 };
 
 const PageFallback = () => (
-  <div className="container mx-auto max-w-6xl px-4 py-16" role="status" aria-live="polite">
+  <div
+    className="container mx-auto max-w-6xl px-4 py-16"
+    role="status"
+    aria-live="polite"
+  >
     <div className="h-6 w-48 rounded bg-muted" />
     <span className="sr-only">Се вчитува…</span>
   </div>

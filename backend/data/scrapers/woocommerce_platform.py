@@ -1,29 +1,41 @@
 """Shared client for WooCommerce Store API markets (Reptil, BigShop)."""
+
 from __future__ import annotations
-import html, json
+import html
+import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import requests
 from backend.data.scrapers.scraper_base import MarketScraper, ScrapedProduct
 
+
 def parse_price(price_str: str | None, minor_unit: int) -> int:
-    try: return int(price_str or 0) // (10 ** minor_unit)
-    except (ValueError, TypeError): return 0
+    try:
+        return int(price_str or 0) // (10**minor_unit)
+    except (ValueError, TypeError):
+        return 0
+
 
 def parse_optional_price(price_str: str | None, minor_unit: int) -> int | None:
-    if not price_str: return None
+    if not price_str:
+        return None
     try:
-        v = int(price_str) // (10 ** minor_unit)
+        v = int(price_str) // (10**minor_unit)
         return v if v > 0 else None
-    except (ValueError, TypeError): return None
+    except (ValueError, TypeError):
+        return None
+
 
 def decode_wc_json(raw: str) -> list[dict]:
     starts = [idx for ch in ("{", "[") if (idx := raw.find(ch)) != -1]
     if not starts:
         raise ValueError("No JSON payload in WooCommerce response")
-    payload = json.loads(raw[min(starts):])
+    payload = json.loads(raw[min(starts) :])
     if not isinstance(payload, list):
-        raise ValueError(f"Expected WooCommerce product list, got {type(payload).__name__}")
+        raise ValueError(
+            f"Expected WooCommerce product list, got {type(payload).__name__}"
+        )
     return payload
+
 
 class WooCommerceScraper(MarketScraper):
     base_url: str = ""
@@ -57,7 +69,10 @@ class WooCommerceScraper(MarketScraper):
 
     def fetch_page(self, page: int) -> list[dict]:
         print(f"Fetching page: {page}")
-        resp = requests.get(f"{self.base_url}?per_page={self.per_page}&page={page}", timeout=self.request_timeout)
+        resp = requests.get(
+            f"{self.base_url}?per_page={self.per_page}&page={page}",
+            timeout=self.request_timeout,
+        )
         resp.raise_for_status()
         return decode_wc_json(resp.text)
 
@@ -65,20 +80,30 @@ class WooCommerceScraper(MarketScraper):
         if not self.base_url:
             raise ValueError(f"{type(self).__name__}.base_url is not set")
         print("Fetching page: 1")
-        resp = requests.get(f"{self.base_url}?per_page={self.per_page}&page=1", timeout=self.request_timeout)
+        resp = requests.get(
+            f"{self.base_url}?per_page={self.per_page}&page=1",
+            timeout=self.request_timeout,
+        )
         resp.raise_for_status()
         total_pages = int(resp.headers.get("X-WP-TotalPages", 1))
         print(f"Total pages to scrape: {total_pages}")
         page_results: dict[int, list[ScrapedProduct]] = {}
-        try: page_results[1] = [self.parse_product(i) for i in decode_wc_json(resp.text)]
-        except Exception as exc: print(f"Error scraping page 1: {exc}")
+        try:
+            page_results[1] = [self.parse_product(i) for i in decode_wc_json(resp.text)]
+        except Exception as exc:
+            print(f"Error scraping page 1: {exc}")
         if total_pages > 1:
             with ThreadPoolExecutor(max_workers=self.max_workers) as ex:
-                futs = {ex.submit(self.fetch_page, p): p for p in range(2, total_pages + 1)}
+                futs = {
+                    ex.submit(self.fetch_page, p): p for p in range(2, total_pages + 1)
+                }
                 for fut in as_completed(futs):
                     p = futs[fut]
-                    try: page_results[p] = [self.parse_product(i) for i in fut.result()]
-                    except Exception as exc: print(f"Error scraping page {p}: {exc}")
+                    try:
+                        page_results[p] = [self.parse_product(i) for i in fut.result()]
+                    except Exception as exc:
+                        print(f"Error scraping page {p}: {exc}")
         products: list[ScrapedProduct] = []
-        for p in sorted(page_results): products.extend(page_results[p])
+        for p in sorted(page_results):
+            products.extend(page_results[p])
         return products

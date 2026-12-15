@@ -28,15 +28,31 @@ const renderWithApp = (initialEntry: string) => {
           </MemoryRouter>
         </CartProvider>
       </ThemeProvider>
-    </QueryClientProvider>
+    </QueryClientProvider>,
   );
 };
 
 const MOCK_MANUFACTURERS = {
-  total: 2, page: 1, per_page: 48,
+  total: 2,
+  page: 1,
+  per_page: 48,
   data: [
-    { name: "нивеа", display_name: "Нивеа", logo: "/api/images/abc", groups: 882, categories: 2, markets: 12 },
-    { name: "подравка", display_name: "Подравка", logo: null, groups: 365, categories: 8, markets: 12 },
+    {
+      name: "нивеа",
+      display_name: "Нивеа",
+      logo: "/api/images/abc",
+      groups: 882,
+      categories: 2,
+      markets: 12,
+    },
+    {
+      name: "подравка",
+      display_name: "Подравка",
+      logo: null,
+      groups: 365,
+      categories: 8,
+      markets: 12,
+    },
   ],
 };
 
@@ -44,7 +60,13 @@ describe("Header manufacturers dropdown and /manufacturers directory", () => {
   const originalFetch = globalThis.fetch;
 
   beforeEach(() => {
-    globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => MOCK_MANUFACTURERS } as Response);
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => MOCK_MANUFACTURERS,
+      } as Response);
   });
 
   afterEach(() => {
@@ -62,9 +84,13 @@ describe("Header manufacturers dropdown and /manufacturers directory", () => {
       expect(screen.getByText("Подравка")).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole("link", { name: /Прикажи ги сите производители/i }));
+    fireEvent.click(
+      screen.getByRole("link", { name: /Прикажи ги сите производители/i }),
+    );
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Производители", level: 1 })).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { name: "Производители", level: 1 }),
+      ).toBeInTheDocument();
     });
   });
 
@@ -77,7 +103,9 @@ describe("Header manufacturers dropdown and /manufacturers directory", () => {
 
     fireEvent.click(screen.getByRole("link", { name: /Подравка/i }));
     await waitFor(() => {
-      expect(screen.getByTestId("loc").textContent).toBe(`/manufacturer?manufacturer_name=${encodeURIComponent("подравка")}`);
+      expect(screen.getByTestId("loc").textContent).toBe(
+        `/manufacturer?manufacturer_name=${encodeURIComponent("подравка")}`,
+      );
     });
   });
 });

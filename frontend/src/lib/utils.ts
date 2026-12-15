@@ -5,7 +5,9 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-export function safeExternalHref(url: string | null | undefined): string | null {
+export function safeExternalHref(
+  url: string | null | undefined,
+): string | null {
   const trimmed = url?.trim();
   return trimmed && /^https?:\/\//i.test(trimmed) ? trimmed : null;
 }

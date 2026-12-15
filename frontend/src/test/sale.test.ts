@@ -19,11 +19,23 @@ describe("sale helpers", () => {
   });
 
   it("summarizes group sales cleanly and ignores out-of-stock offers", () => {
-    expect(getGroupSaleSummary([{ price: 89, regular_price: 119, in_stock: true }, { price: 95, regular_price: null, in_stock: true }]))
-      .toEqual({ maxPercent: 25, hasMultipleRates: false, label: "-25%" });
-    expect(getGroupSaleSummary([{ price: 80, regular_price: 100, in_stock: true }, { price: 70, regular_price: 100, in_stock: true }]))
-      .toEqual({ maxPercent: 30, hasMultipleRates: true, label: "до -30%" });
-    expect(getGroupSaleSummary([{ price: 70, regular_price: 100, in_stock: false }, { price: 95, regular_price: null, in_stock: true }]))
-      .toBeNull();
+    expect(
+      getGroupSaleSummary([
+        { price: 89, regular_price: 119, in_stock: true },
+        { price: 95, regular_price: null, in_stock: true },
+      ]),
+    ).toEqual({ maxPercent: 25, hasMultipleRates: false, label: "-25%" });
+    expect(
+      getGroupSaleSummary([
+        { price: 80, regular_price: 100, in_stock: true },
+        { price: 70, regular_price: 100, in_stock: true },
+      ]),
+    ).toEqual({ maxPercent: 30, hasMultipleRates: true, label: "до -30%" });
+    expect(
+      getGroupSaleSummary([
+        { price: 70, regular_price: 100, in_stock: false },
+        { price: 95, regular_price: null, in_stock: true },
+      ]),
+    ).toBeNull();
   });
 });

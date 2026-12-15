@@ -20,9 +20,15 @@ WRITE_SQL = "UPDATE products AS p SET product_name_key = v.product_name_key, pro
 def main() -> int:
     p = argparse.ArgumentParser(description="Compute grouping key columns on products.")
     p.add_argument("--limit", type=int, default=None, help="Process at most N rows")
-    p.add_argument("--sample", type=int, default=8, help="How many derived keys to print")
-    p.add_argument("--dry-run", action="store_true", help="Print results, write nothing")
-    p.add_argument("--recompute", action="store_true", help="Rewrite keys that already exist")
+    p.add_argument(
+        "--sample", type=int, default=8, help="How many derived keys to print"
+    )
+    p.add_argument(
+        "--dry-run", action="store_true", help="Print results, write nothing"
+    )
+    p.add_argument(
+        "--recompute", action="store_true", help="Rewrite keys that already exist"
+    )
     args = p.parse_args()
     load_dotenv(find_dotenv())
     try:
@@ -38,10 +44,24 @@ def main() -> int:
         if not rows:
             return 0
         t0 = time.perf_counter()
-        payload = [(str(r["id"]), *compute_keys(r["product_name"], r["name"], r["metadata"]), json.dumps(variant_dict(r["metadata"]), ensure_ascii=False, sort_keys=True), KEY_VERSION) for r in rows]
-        print(f"derived in {time.perf_counter() - t0:.1f}s | empty name keys: {sum(1 for d in payload if not d[1] or not d[2]):,}")
+        payload = [
+            (
+                str(r["id"]),
+                *compute_keys(r["product_name"], r["name"], r["metadata"]),
+                json.dumps(
+                    variant_dict(r["metadata"]), ensure_ascii=False, sort_keys=True
+                ),
+                KEY_VERSION,
+            )
+            for r in rows
+        ]
+        print(
+            f"derived in {time.perf_counter() - t0:.1f}s | empty name keys: {sum(1 for d in payload if not d[1] or not d[2]):,}"
+        )
         for r, d in list(zip(rows, payload))[: args.sample]:
-            print(f"{(r['name'] or '')[:44]:<44} {(d[1] or '-')[:30]:<30} {(d[2] or '-')[:26]:<26} {d[3][:8]}")
+            print(
+                f"{(r['name'] or '')[:44]:<44} {(d[1] or '-')[:30]:<30} {(d[2] or '-')[:26]:<26} {d[3][:8]}"
+            )
         if args.dry_run:
             print("DRY RUN: nothing written.")
             return 0
