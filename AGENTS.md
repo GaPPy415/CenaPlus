@@ -37,11 +37,11 @@ Scrapers upsert by market and mark unseen names out of stock. `categorize_produc
 | --- | --- |
 | `shared/categories.json` | Taxonomy source of truth (21 main, 120 sub) |
 | `backend/api.py`, `search_service.py`, `catalog_queries.py`, `price_history.py` | FastAPI endpoints, pg_trgm search, sorting/filters, per-market price history |
-| `backend/data/` | Pipeline stages, `grouping_rules.py`, `grouping_matcher.py`, `db_utils.py`, `text_utils.py`, `constants.py`, `RateLimiter.py` |
+| `backend/data/` | Pipeline stages, `grouping_rules.py`, `grouping_matcher.py`, `db_utils.py`, `text_utils.py`, `constants.py`, `RateLimiter.py` (see [backend/data/AGENTS.md](backend/data/AGENTS.md)) |
 | `backend/data/tools/` | `fetch_spar_images.py`, `grouping_keys.py`, `init_price_history.py`, `manufacturer_merges.py`, `product_name_aliases.py`, `refresh_views.py` |
-| `backend/data/scrapers/` | `scraper_base.py`, shared platform bases, and 12 market scrapers |
+| `backend/data/scrapers/` | `scraper_base.py`, shared platform bases, and 12 market scrapers (see [backend/data/scrapers/AGENTS.md](backend/data/scrapers/AGENTS.md)) |
 | `backend/tests/` | 4 `unittest` modules (`test_grouping`, `test_pipeline`, `test_scrapers`, `test_api`) |
-| `frontend/` | React SPA, 7 Vitest suites in `src/test/`, `nginx.conf`, `Dockerfile` |
+| `frontend/` | React SPA, 8 Vitest suites in `src/test/`, `nginx.conf`, `Dockerfile` |
 | `init/00_schema.sql` | Complete Postgres schema |
 
 ## Frontend Conventions
