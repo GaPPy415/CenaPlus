@@ -8,6 +8,7 @@ import {
   DEFAULT_SORT_DIR,
   isSortBy,
   useCatalogSearchParams,
+  useViewMode,
 } from "@/lib/catalog";
 import {
   buildBreadcrumbSchema,
@@ -20,15 +21,13 @@ import {
   Breadcrumb,
   PerPageControl,
   SortControl,
+  ViewModeToggle,
 } from "@/components/CatalogControls";
 import CatalogShell from "@/components/CatalogShell";
-import {
-  MarketFilterMobileButton,
-  OnSaleFilterButton,
-} from "@/components/MarketFilter";
+import { MobileFilterButton } from "@/components/MarketFilter";
 
 const pillBase =
-  "inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 const SubCategoryView = ({
   mainCategory,
@@ -61,6 +60,7 @@ const SubCategoryView = ({
   });
 
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [viewMode, setViewMode] = useViewMode();
   const prevMainRef = useRef(mainCategory);
 
   useEffect(() => {
@@ -169,8 +169,9 @@ const SubCategoryView = ({
       onSaleOnly={onSaleOnly}
       onToggleOnSale={toggleOnSale}
       onResetSidebarFilters={resetSidebarFilters}
-      mobileMarketsOpen={mobileFiltersOpen}
-      mobilePanelId="subcat-mobile-markets-panel"
+      mobileFiltersOpen={mobileFiltersOpen}
+      onMobileFiltersOpenChange={setMobileFiltersOpen}
+      view={viewMode}
       items={data?.data}
       isLoading={isLoading}
       isError={isError}
@@ -223,13 +224,10 @@ const SubCategoryView = ({
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-          <OnSaleFilterButton active={onSaleOnly} onToggle={toggleOnSale} />
-          <MarketFilterMobileButton
-            open={mobileFiltersOpen}
-            selectedCount={selectedMarkets.length}
-            panelId="subcat-mobile-markets-panel"
-            onToggle={() => setMobileFiltersOpen((o) => !o)}
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          <MobileFilterButton
+            activeCount={selectedMarkets.length + (onSaleOnly ? 1 : 0)}
+            onClick={() => setMobileFiltersOpen(true)}
           />
           <SortControl
             sortBy={sortBy}
@@ -237,15 +235,18 @@ const SubCategoryView = ({
             onSortByChange={handleSortByChange}
             onToggleDir={handleToggleSortDir}
           />
-          <PerPageControl
-            perPage={perPage}
-            onChange={(next) =>
-              updateParams({
-                per_page: next === 24 ? null : String(next),
-                page: null,
-              })
-            }
-          />
+          <ViewModeToggle viewMode={viewMode} onChange={setViewMode} />
+          <div className="hidden sm:flex">
+            <PerPageControl
+              perPage={perPage}
+              onChange={(next) =>
+                updateParams({
+                  per_page: next === 24 ? null : String(next),
+                  page: null,
+                })
+              }
+            />
+          </div>
         </div>
       </div>
 
@@ -253,7 +254,7 @@ const SubCategoryView = ({
         <div
           role="tablist"
           aria-label="Подкатегории"
-          className="mb-6 flex flex-wrap gap-2"
+          className="no-scrollbar -mx-3 mb-5 flex flex-nowrap gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:mb-6 sm:flex-wrap sm:px-0 sm:pb-0"
         >
           {([null, ...knownSubs] as Array<string | null>).map((sub) => {
             const active = subCategory === sub;

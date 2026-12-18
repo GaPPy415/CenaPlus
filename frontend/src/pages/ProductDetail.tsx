@@ -205,7 +205,7 @@ const OfferRow = ({
   return (
     <li
       className={cn(
-        "flex flex-col gap-3 px-4 py-3.5 transition-colors sm:flex-row sm:items-center sm:justify-between",
+        "flex flex-col gap-3 px-3 py-3 transition-colors sm:flex-row sm:items-center sm:justify-between sm:px-4 sm:py-3.5",
         isCheapest ? "bg-best-soft/50" : "bg-card",
       )}
     >
@@ -417,13 +417,13 @@ const ProductDetail = () => {
   if (isLoading) {
     return (
       <main
-        className="container mx-auto max-w-5xl px-4 py-8"
+        className="mx-auto w-full max-w-6xl px-3 py-5 sm:px-6 sm:py-8"
         aria-busy="true"
         aria-live="polite"
       >
         <span className="sr-only">Се вчитува производот…</span>
         <div className="h-4 w-64 animate-pulse rounded bg-muted" />
-        <div className="mt-5 rounded-2xl border border-border bg-card p-6 shadow-sm">
+        <div className="mt-5 rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-6">
           <div className="grid gap-6 md:grid-cols-[260px_1fr]">
             <div className="h-64 animate-pulse rounded-xl bg-muted" />
             <div className="space-y-4">
@@ -448,8 +448,8 @@ const ProductDetail = () => {
 
   if (!groupId || isError || !data) {
     return (
-      <main className="container mx-auto max-w-5xl px-4 py-12">
-        <div className="rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-8">
+      <main className="mx-auto w-full max-w-6xl px-3 py-5 sm:px-6 sm:py-8">
+        <div className="rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-6">
           <h1 className="font-heading text-2xl font-bold text-foreground">
             {!groupId ? "Недостасува производ" : "Производот не е достапен"}
           </h1>
@@ -526,7 +526,7 @@ const ProductDetail = () => {
     updateQuantity(o.product_id, (cartQtyMap.get(o.product_id) ?? 0) - 1);
 
   return (
-    <main className="container mx-auto max-w-5xl px-4 py-6 sm:py-8">
+    <main className="mx-auto w-full max-w-6xl px-3 py-5 sm:px-6 sm:py-8">
       <Breadcrumb
         items={[
           { label: "Дома", to: "/" },
@@ -585,16 +585,16 @@ const ProductDetail = () => {
 
       <section
         aria-label="Детали за производот"
-        className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6"
+        className="rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-6"
       >
-        <div className="grid gap-6 md:grid-cols-[260px_minmax(0,1fr)] lg:grid-cols-[280px_minmax(0,1fr)]">
-          <div className="flex aspect-square items-center justify-center overflow-hidden rounded-xl border border-border bg-white p-5 md:aspect-auto md:min-h-[260px]">
+        <div className="grid gap-5 sm:gap-6 md:grid-cols-[260px_minmax(0,1fr)] lg:grid-cols-[280px_minmax(0,1fr)]">
+          <div className="mx-auto flex aspect-square w-44 items-center justify-center overflow-hidden rounded-xl border border-border bg-white p-3 sm:w-52 sm:p-4 md:mx-0 md:w-full md:min-h-[260px]">
             {image ? (
               <img
                 src={image}
                 alt={group.group_name}
                 loading="eager"
-                className="max-h-60 w-auto max-w-full object-contain"
+                className="max-h-full w-auto max-w-full object-contain md:max-h-60"
               />
             ) : (
               <div className="flex flex-col items-center gap-2 text-muted-foreground/50">

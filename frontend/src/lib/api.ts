@@ -88,6 +88,7 @@ export interface ProductDetail {
   };
 }
 
+export type PerPageOption = 12 | 24 | 36 | 48 | 60;
 export type SortBy =
   "name" | "price" | "discount" | "discount_amount" | "markets";
 export type SearchSortBy = "relevance" | SortBy;
@@ -188,7 +189,7 @@ export const fetchProducts = (
   mainCategory: string,
   subCategory: string | null,
   page = 1,
-  perPage: 12 | 24 | 36 = 24,
+  perPage: PerPageOption = 24,
   markets: string[] = [],
   onSale = false,
   sort: SortBy = "name",
@@ -205,7 +206,7 @@ export const fetchProducts = (
 export const searchProducts = (
   query: string,
   page = 1,
-  perPage: 12 | 24 | 36 = 24,
+  perPage: PerPageOption = 24,
   markets: string[] = [],
   onSale = false,
   sort: SearchSortBy = "relevance",
@@ -244,7 +245,7 @@ export const fetchManufacturers = (
 export const fetchManufacturer = (
   manufacturerName: string,
   page = 1,
-  perPage: 12 | 24 | 36 = 24,
+  perPage: PerPageOption = 24,
   subCategories: string[] = [],
   markets: string[] = [],
   onSale = false,

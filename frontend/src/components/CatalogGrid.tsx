@@ -14,6 +14,7 @@ interface CatalogGridProps {
   totalPages: number;
   onPageChange: (next: number) => void;
   showCategory?: boolean;
+  view?: "grid" | "list";
   emptyMessage: string;
   onResetFilters?: () => void;
   errorTitle?: string;
@@ -22,44 +23,72 @@ interface CatalogGridProps {
   className?: string;
 }
 
-const ProductCardSkeleton = () => (
-  <div
-    aria-hidden="true"
-    className="flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm"
-  >
-    <div className="flex h-44 items-center justify-center border-b border-border/70 bg-muted/35 p-4">
-      <div className="h-24 w-24 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />
-    </div>
-    <div className="space-y-2 px-4 pb-3 pt-3.5">
-      <div className="h-4 w-5/6 animate-pulse rounded bg-muted motion-reduce:animate-none" />
-      <div className="h-4 w-2/3 animate-pulse rounded bg-muted motion-reduce:animate-none" />
-      <div className="flex items-center gap-1.5 pt-1">
-        <div className="h-5 w-20 animate-pulse rounded-md bg-muted motion-reduce:animate-none" />
-        <div className="h-5 w-16 animate-pulse rounded-md bg-muted/80 motion-reduce:animate-none" />
-      </div>
-    </div>
-    <div className="mt-auto divide-y divide-border/70 border-t border-border/80">
-      {[0, 1, 2].map((i) => (
-        <div
-          key={i}
-          className="flex items-center justify-between gap-2 px-3 py-2.5"
-        >
-          <div className="flex items-center gap-2">
-            <div className="h-2.5 w-2.5 animate-pulse rounded-full bg-muted motion-reduce:animate-none" />
-            <div className="h-3.5 w-20 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+const ProductCardSkeleton = ({
+  view = "grid",
+}: {
+  view?: "grid" | "list";
+}) => {
+  if (view === "list") {
+    return (
+      <div
+        aria-hidden="true"
+        className="flex items-stretch gap-3 rounded-xl border border-border bg-card p-2.5 shadow-sm sm:gap-4 sm:p-3.5"
+      >
+        <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/35 p-1.5 sm:h-24 sm:w-24">
+          <div className="h-12 w-12 animate-pulse rounded-md bg-muted motion-reduce:animate-none" />
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col justify-between gap-2 sm:flex-row sm:items-center sm:gap-4">
+          <div className="flex min-w-0 flex-1 flex-col justify-between gap-2">
+            <div className="space-y-1.5">
+              <div className="h-4 w-4/5 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+              <div className="h-4 w-3/5 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="h-2 w-2 animate-pulse rounded-full bg-muted motion-reduce:animate-none" />
+              <div className="h-3 w-20 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+              <div className="h-3 w-16 animate-pulse rounded bg-muted/80 motion-reduce:animate-none" />
+            </div>
           </div>
-          <div className="flex items-center gap-2">
-            <div className="h-4 w-14 animate-pulse rounded bg-muted motion-reduce:animate-none" />
-            <div className="h-7 w-9 animate-pulse rounded-lg bg-muted/80 motion-reduce:animate-none" />
+          <div className="flex items-center justify-between gap-2 sm:shrink-0 sm:flex-col sm:items-end sm:justify-between sm:self-stretch">
+            <div className="h-5 w-24 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+            <div className="h-9 w-24 animate-pulse rounded-lg bg-muted/80 motion-reduce:animate-none" />
           </div>
         </div>
-      ))}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      aria-hidden="true"
+      className="flex h-full flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm"
+    >
+      <div className="flex aspect-square w-full items-center justify-center border-b border-border/70 bg-muted/35 p-3">
+        <div className="h-20 w-20 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />
+      </div>
+      <div className="flex flex-1 flex-col p-2.5 sm:p-3">
+        <div className="space-y-1.5">
+          <div className="h-3.5 w-5/6 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+          <div className="h-3.5 w-2/3 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+        </div>
+        <div className="mt-2.5 space-y-1">
+          <div className="h-5 w-24 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+          <div className="h-3 w-16 animate-pulse rounded bg-muted/75 motion-reduce:animate-none" />
+        </div>
+        <div className="mt-2 flex items-center justify-between gap-1.5">
+          <div className="flex items-center gap-1.5">
+            <div className="h-2 w-2 animate-pulse rounded-full bg-muted motion-reduce:animate-none" />
+            <div className="h-3 w-16 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+          </div>
+          <div className="h-4 w-12 animate-pulse rounded-md bg-muted/80 motion-reduce:animate-none" />
+        </div>
+        <div className="mt-auto pt-2.5">
+          <div className="h-9 w-full animate-pulse rounded-lg bg-muted/80 motion-reduce:animate-none" />
+        </div>
+      </div>
     </div>
-    <div className="flex justify-center border-t border-border px-3 py-2.5">
-      <div className="h-3.5 w-24 animate-pulse rounded bg-muted/80 motion-reduce:animate-none" />
-    </div>
-  </div>
-);
+  );
+};
 
 const CatalogGrid = ({
   items,
@@ -71,6 +100,7 @@ const CatalogGrid = ({
   totalPages,
   onPageChange,
   showCategory = false,
+  view = "grid",
   emptyMessage,
   onResetFilters,
   errorTitle = "Грешка при вчитување",
@@ -82,15 +112,18 @@ const CatalogGrid = ({
   if (!isPlaceholderData && items !== undefined)
     renderedKeyRef.current = filterKey;
 
+  const layoutClass =
+    view === "list"
+      ? "flex flex-col gap-2 sm:gap-2.5"
+      : "grid grid-cols-2 items-stretch gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6";
+
   if (isLoading && items === undefined) {
+    const skeletonCount = view === "list" ? 8 : 12;
     return (
-      <div
-        className={`grid grid-cols-1 items-start gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 ${className}`}
-        aria-busy="true"
-      >
+      <div className={`${layoutClass} ${className}`} aria-busy="true">
         <span className="sr-only">Се вчитуваат производите…</span>
-        {Array.from({ length: 8 }).map((_, i) => (
-          <ProductCardSkeleton key={i} />
+        {Array.from({ length: skeletonCount }).map((_, i) => (
+          <ProductCardSkeleton key={i} view={view} />
         ))}
       </div>
     );
@@ -152,13 +185,14 @@ const CatalogGrid = ({
         <div
           key={renderedKeyRef.current}
           aria-busy={isPlaceholderData}
-          className={`grid grid-cols-1 items-start gap-4 transition-opacity duration-150 motion-reduce:transition-none sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 ${isPlaceholderData ? "opacity-65" : "opacity-100"} ${className}`}
+          className={`${layoutClass} transition-opacity duration-150 motion-reduce:transition-none ${isPlaceholderData ? "opacity-65" : "opacity-100"} ${className}`}
         >
           {items.map((group) => (
             <ProductCard
               key={group.group_id}
               group={group}
               showCategory={showCategory}
+              view={view}
             />
           ))}
         </div>

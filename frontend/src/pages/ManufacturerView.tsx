@@ -16,17 +16,16 @@ import {
   Breadcrumb,
   PerPageControl,
   SortControl,
+  ViewModeToggle,
 } from "@/components/CatalogControls";
 import CatalogShell from "@/components/CatalogShell";
-import {
-  MarketFilterMobileButton,
-  OnSaleFilterButton,
-} from "@/components/MarketFilter";
+import { MobileFilterButton } from "@/components/MarketFilter";
 import { fetchManufacturer } from "@/lib/api";
 import {
   DEFAULT_SORT_DIR,
   isSortBy,
   useCatalogSearchParams,
+  useViewMode,
 } from "@/lib/catalog";
 import {
   buildBreadcrumbSchema,
@@ -63,13 +62,14 @@ const ManufacturerView = () => {
   });
 
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [mobileMarketsOpen, setMobileMarketsOpen] = useState(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [viewMode, setViewMode] = useViewMode();
   const name = params.get("manufacturer_name") ?? "";
   const selectedSubs = params.getAll("sub").filter(Boolean);
 
   useEffect(() => {
     setFiltersOpen(false);
-    setMobileMarketsOpen(false);
+    setMobileFiltersOpen(false);
   }, [name]);
 
   const toggleSubCategory = (key: string) =>
@@ -231,6 +231,57 @@ const ManufacturerView = () => {
       ]
     : [];
 
+  const mobileSubExtra =
+    hasSubFilter && data ? (
+      <div>
+        <div className="mb-2.5 flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1.5 font-heading text-sm font-bold text-foreground">
+            <Tags className="h-4 w-4 text-primary" aria-hidden="true" />
+            <span>Подкатегории</span>
+          </span>
+          {selectedSubs.length > 0 && (
+            <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] font-bold tabular-nums text-primary-foreground">
+              {selectedSubs.length}
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {data.subcategories.map((i) => {
+            const key = subKey(i.main_category, i.sub_category);
+            const active =
+              selectedSubs.includes(key) ||
+              selectedSubs.includes(i.sub_category);
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => toggleSubCategory(key)}
+                aria-pressed={active}
+                className={cn(
+                  "inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  active
+                    ? "border-transparent bg-primary text-primary-foreground"
+                    : "border-border bg-background text-foreground/80 hover:bg-accent hover:text-foreground",
+                )}
+              >
+                <span>{formatSubLabel(i.main_category, i.sub_category)}</span>
+                <span
+                  className={cn(
+                    "rounded-full px-1.5 py-0.5 text-xs tabular-nums",
+                    active
+                      ? "bg-primary-foreground/20 text-primary-foreground"
+                      : "bg-muted text-muted-foreground",
+                  )}
+                >
+                  {i.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    ) : undefined;
+
   return (
     <CatalogShell
       selectedMarkets={selectedMarkets}
@@ -239,10 +290,12 @@ const ManufacturerView = () => {
       onSaleOnly={onSaleOnly}
       onToggleOnSale={toggleOnSale}
       onResetSidebarFilters={resetSidebarFilters}
-      mobileMarketsOpen={mobileMarketsOpen}
-      mobilePanelId="manufacturer-mobile-markets-panel"
+      mobileFiltersOpen={mobileFiltersOpen}
+      onMobileFiltersOpenChange={setMobileFiltersOpen}
+      mobileFilterExtra={mobileSubExtra}
+      mobileFilterExtraCount={selectedSubs.length}
       pillsClassName="mt-3"
-      drawerOpenMarginClass="mt-3"
+      view={viewMode}
       items={data?.data}
       isLoading={isLoading}
       isError={isError}
@@ -298,11 +351,11 @@ const ManufacturerView = () => {
           </div>
         </div>
         {data ? (
-          <dl className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <dl className="mt-4 grid grid-cols-2 gap-2 sm:mt-5 sm:grid-cols-4 sm:gap-3">
             {statCards.map(({ icon: Icon, label, value, small }) => (
               <div
                 key={label}
-                className="rounded-xl border border-border bg-background/70 px-3.5 py-3"
+                className="rounded-xl border border-border bg-background/70 p-2.5 sm:p-3.5"
               >
                 <dt className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                   <Icon
@@ -314,7 +367,7 @@ const ManufacturerView = () => {
                 <dd
                   className={cn(
                     "mt-1 font-bold tabular-nums text-foreground",
-                    small ? "text-base sm:text-lg" : "text-xl",
+                    small ? "text-base sm:text-lg" : "text-lg sm:text-xl",
                   )}
                 >
                   {value}
@@ -324,13 +377,13 @@ const ManufacturerView = () => {
           </dl>
         ) : isLoading ? (
           <div
-            className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4"
+            className="mt-4 grid grid-cols-2 gap-2 sm:mt-5 sm:grid-cols-4 sm:gap-3"
             aria-hidden="true"
           >
             {[0, 1, 2, 3].map((i) => (
               <div
                 key={i}
-                className="space-y-2 rounded-xl border border-border bg-background/70 px-3.5 py-3"
+                className="space-y-2 rounded-xl border border-border bg-background/70 p-2.5 sm:p-3.5"
               >
                 <div className="h-3.5 w-20 animate-pulse rounded bg-muted" />
                 <div className="h-6 w-12 animate-pulse rounded bg-muted" />
@@ -354,7 +407,7 @@ const ManufacturerView = () => {
                   aria-expanded={filtersOpen}
                   aria-controls="manufacturer-subcategories-panel"
                   className={cn(
-                    "inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "hidden min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:inline-flex",
                     filtersOpen || selectedSubs.length > 0
                       ? "border-primary/40 bg-accent text-accent-foreground hover:bg-accent/80"
                       : "border-border bg-card text-foreground hover:bg-accent/60",
@@ -386,12 +439,13 @@ const ManufacturerView = () => {
                   />
                 </button>
               )}
-              <OnSaleFilterButton active={onSaleOnly} onToggle={toggleOnSale} />
-              <MarketFilterMobileButton
-                open={mobileMarketsOpen}
-                selectedCount={selectedMarkets.length}
-                panelId="manufacturer-mobile-markets-panel"
-                onToggle={() => setMobileMarketsOpen((o) => !o)}
+              <MobileFilterButton
+                activeCount={
+                  selectedMarkets.length +
+                  (onSaleOnly ? 1 : 0) +
+                  selectedSubs.length
+                }
+                onClick={() => setMobileFiltersOpen(true)}
               />
               <p className="text-sm tabular-nums text-muted-foreground">
                 {hasAnyFilter
@@ -400,19 +454,25 @@ const ManufacturerView = () => {
               </p>
             </div>
             {data.total > 0 && (
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                 <SortControl
                   sortBy={sortBy}
                   sortDir={sortDir}
                   onSortByChange={handleSortByChange}
                   onToggleDir={handleToggleSortDir}
                 />
-                <PerPageControl
-                  perPage={perPage}
-                  onChange={(next) =>
-                    updateParams({ per_page: String(next), page: "1" })
-                  }
-                />
+                <ViewModeToggle viewMode={viewMode} onChange={setViewMode} />
+                <div className="hidden sm:flex">
+                  <PerPageControl
+                    perPage={perPage}
+                    onChange={(next) =>
+                      updateParams({
+                        per_page: next === 24 ? null : String(next),
+                        page: "1",
+                      })
+                    }
+                  />
+                </div>
               </div>
             )}
           </div>

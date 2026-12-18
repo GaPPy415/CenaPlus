@@ -69,7 +69,9 @@ const Manufacturers = () => {
     ? (perPageRaw as ManufacturersPerPage)
     : 48;
   const [inputValue, setInputValue] = useState(urlQ);
-  useEffect(() => setInputValue(urlQ), [urlQ]);
+  useEffect(() => {
+    setInputValue(urlQ);
+  }, [urlQ]);
 
   const updateParams = (
     patch: Record<string, string | null>,
@@ -136,7 +138,7 @@ const Manufacturers = () => {
   const totalPages = data ? Math.ceil(data.total / data.per_page) : 0;
 
   return (
-    <main className="container mx-auto max-w-6xl px-4 py-6 sm:py-8">
+    <main className="mx-auto w-full max-w-[1600px] px-3 py-6 sm:px-6 sm:py-8 xl:px-8">
       <Breadcrumb
         items={[{ label: "Дома", to: "/" }, { label: "Производители" }]}
       />
@@ -248,8 +250,8 @@ const Manufacturers = () => {
             </button>
           </div>
         ) : isLoading && !data ? (
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-            {Array.from({ length: 16 }).map((_, i) => (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+            {Array.from({ length: 20 }).map((_, i) => (
               <div
                 key={i}
                 className="flex items-center gap-3.5 rounded-xl border border-border bg-card p-4"
@@ -287,7 +289,7 @@ const Manufacturers = () => {
           <>
             <div
               className={cn(
-                "grid grid-cols-1 gap-3.5 transition-opacity sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4",
+                "grid grid-cols-1 gap-3 transition-opacity sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5",
                 isPlaceholderData && "opacity-60",
               )}
             >

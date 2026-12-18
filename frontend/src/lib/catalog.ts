@@ -1,8 +1,37 @@
+import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import type { SearchSortBy, SortBy, SortDir } from "@/lib/api";
+import type { PerPageOption, SearchSortBy, SortBy, SortDir } from "@/lib/api";
 
-export const PER_PAGE_OPTIONS = [12, 24, 36] as const;
-export type PerPageOption = (typeof PER_PAGE_OPTIONS)[number];
+export type { PerPageOption };
+export const PER_PAGE_OPTIONS = [24, 36, 60] as const;
+const VALID_PER_PAGE = new Set<number>([12, 24, 36, 48, 60]);
+
+export type ViewMode = "grid" | "list";
+export const VIEW_MODE_STORAGE_KEY = "cenaplus_view_mode";
+
+function getInitialViewMode(): ViewMode {
+  if (typeof window === "undefined") return "grid";
+  try {
+    const saved = window.localStorage.getItem(VIEW_MODE_STORAGE_KEY);
+    if (saved === "grid" || saved === "list") return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return window.matchMedia?.("(max-width: 639px)").matches ? "list" : "grid";
+}
+
+export function useViewMode(): [ViewMode, (next: ViewMode) => void] {
+  const [viewMode, setViewModeState] = useState<ViewMode>(getInitialViewMode);
+  const setViewMode = (next: ViewMode) => {
+    setViewModeState(next);
+    try {
+      window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, next);
+    } catch {
+      // ignore storage errors
+    }
+  };
+  return [viewMode, setViewMode];
+}
 
 export const SORT_OPTIONS: ReadonlyArray<{ value: SortBy; label: string }> = [
   { value: "name", label: "Име" },
@@ -75,9 +104,7 @@ export function useCatalogSearchParams<T extends SearchSortBy = SortBy>(opts: {
   const [params, setParams] = useSearchParams();
   const page = Math.max(1, parseInt(params.get("page") ?? "1", 10) || 1);
   const perPageRaw = parseInt(params.get("per_page") ?? "24", 10);
-  const perPage: PerPageOption = (
-    PER_PAGE_OPTIONS as readonly number[]
-  ).includes(perPageRaw)
+  const perPage: PerPageOption = VALID_PER_PAGE.has(perPageRaw)
     ? (perPageRaw as PerPageOption)
     : 24;
   const selectedMarkets = params.getAll("market").filter(Boolean);

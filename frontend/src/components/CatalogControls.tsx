@@ -4,6 +4,8 @@ import {
   ArrowUpNarrowWide,
   ChevronDown,
   ChevronRight,
+  LayoutGrid,
+  List,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { SearchSortBy, SortBy, SortDir } from "@/lib/api";
@@ -12,6 +14,7 @@ import {
   SEARCH_SORT_DIR_LABELS,
   SORT_OPTIONS,
   type PerPageOption,
+  type ViewMode,
 } from "@/lib/catalog";
 
 export interface BreadcrumbItem {
@@ -81,7 +84,7 @@ export const SortControl = <T extends SearchSortBy = SortBy>({
     <div className="flex items-center gap-2">
       <label
         htmlFor="catalog-sort-select"
-        className="shrink-0 text-xs font-medium text-muted-foreground sm:text-sm"
+        className="sr-only shrink-0 text-xs font-medium text-muted-foreground sm:not-sr-only sm:text-sm"
       >
         Подреди:
       </label>
@@ -91,7 +94,7 @@ export const SortControl = <T extends SearchSortBy = SortBy>({
             id="catalog-sort-select"
             value={sortBy}
             onChange={(e) => onSortByChange(e.target.value as T)}
-            className="min-h-[38px] cursor-pointer appearance-none bg-transparent py-1.5 pl-3 pr-8 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            className="min-h-[38px] cursor-pointer appearance-none bg-transparent bg-none py-1.5 pl-3 pr-8 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-ms-expand]:hidden"
           >
             {options.map((opt) => (
               <option
@@ -159,5 +162,48 @@ export const PerPageControl = ({
         </button>
       ))}
     </div>
+  </div>
+);
+
+export const ViewModeToggle = ({
+  viewMode,
+  onChange,
+}: {
+  viewMode: ViewMode;
+  onChange: (next: ViewMode) => void;
+}) => (
+  <div
+    role="group"
+    aria-label="Приказ на производи"
+    className="inline-flex items-center rounded-lg border border-border bg-muted/50 p-0.5 shadow-sm"
+  >
+    <button
+      type="button"
+      onClick={() => onChange("grid")}
+      aria-pressed={viewMode === "grid"}
+      aria-label="Мрежен приказ"
+      title="Мрежен приказ"
+      className={`inline-flex min-h-[38px] min-w-[38px] cursor-pointer items-center justify-center rounded-md transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+        viewMode === "grid"
+          ? "bg-primary text-primary-foreground shadow-sm"
+          : "text-muted-foreground hover:bg-card hover:text-foreground"
+      }`}
+    >
+      <LayoutGrid className="h-4 w-4" aria-hidden="true" />
+    </button>
+    <button
+      type="button"
+      onClick={() => onChange("list")}
+      aria-pressed={viewMode === "list"}
+      aria-label="Листа"
+      title="Листа"
+      className={`inline-flex min-h-[38px] min-w-[38px] cursor-pointer items-center justify-center rounded-md transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+        viewMode === "list"
+          ? "bg-primary text-primary-foreground shadow-sm"
+          : "text-muted-foreground hover:bg-card hover:text-foreground"
+      }`}
+    >
+      <List className="h-4 w-4" aria-hidden="true" />
+    </button>
   </div>
 );

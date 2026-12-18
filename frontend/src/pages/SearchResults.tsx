@@ -2,12 +2,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { ArrowLeft, Info, Search, X } from "lucide-react";
-import { PerPageControl, SortControl } from "@/components/CatalogControls";
-import CatalogShell from "@/components/CatalogShell";
 import {
-  MarketFilterMobileButton,
-  OnSaleFilterButton,
-} from "@/components/MarketFilter";
+  PerPageControl,
+  SortControl,
+  ViewModeToggle,
+} from "@/components/CatalogControls";
+import CatalogShell from "@/components/CatalogShell";
+import { MobileFilterButton } from "@/components/MarketFilter";
 import SearchCombobox from "@/components/SearchCombobox";
 import { searchProducts } from "@/lib/api";
 import {
@@ -15,6 +16,7 @@ import {
   isSearchSortBy,
   SEARCH_SORT_OPTIONS,
   useCatalogSearchParams,
+  useViewMode,
 } from "@/lib/catalog";
 import { useSeo, type SeoConfig } from "@/lib/seo";
 
@@ -52,6 +54,7 @@ const SearchResults = () => {
   });
 
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [viewMode, setViewMode] = useViewMode();
   const query = (params.get("q") ?? "").trim();
   const [draftQuery, setDraftQuery] = useState(query);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -192,8 +195,9 @@ const SearchResults = () => {
       onSaleOnly={onSaleOnly}
       onToggleOnSale={toggleOnSale}
       onResetSidebarFilters={resetSidebarFilters}
-      mobileMarketsOpen={mobileFiltersOpen}
-      mobilePanelId="search-mobile-markets-panel"
+      mobileFiltersOpen={mobileFiltersOpen}
+      onMobileFiltersOpenChange={setMobileFiltersOpen}
+      view={viewMode}
       items={data?.data}
       isLoading={isLoading}
       isError={isError}
@@ -212,7 +216,7 @@ const SearchResults = () => {
       errorTitle="Грешка при пребарување"
       onRetry={() => refetch()}
     >
-      <header className="mb-5 rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5">
+      <header className="mb-4 rounded-xl border border-border bg-card p-3.5 shadow-sm sm:mb-5 sm:p-5">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div className="min-w-0">
             <h1 className="font-heading text-2xl font-extrabold text-foreground sm:text-3xl">
@@ -288,17 +292,14 @@ const SearchResults = () => {
         </div>
       )}
 
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <OnSaleFilterButton active={onSaleOnly} onToggle={toggleOnSale} />
-          <MarketFilterMobileButton
-            open={mobileFiltersOpen}
-            selectedCount={selectedMarkets.length}
-            panelId="search-mobile-markets-panel"
-            onToggle={() => setMobileFiltersOpen((o) => !o)}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 sm:mb-5 sm:gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <MobileFilterButton
+            activeCount={selectedMarkets.length + (onSaleOnly ? 1 : 0)}
+            onClick={() => setMobileFiltersOpen(true)}
           />
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <SortControl
             sortBy={sortBy}
             sortDir={sortDir}
@@ -306,12 +307,18 @@ const SearchResults = () => {
             onToggleDir={handleToggleSortDir}
             options={SEARCH_SORT_OPTIONS}
           />
-          <PerPageControl
-            perPage={perPage}
-            onChange={(next) =>
-              updateParams({ per_page: String(next), page: "1" })
-            }
-          />
+          <ViewModeToggle viewMode={viewMode} onChange={setViewMode} />
+          <div className="hidden sm:flex">
+            <PerPageControl
+              perPage={perPage}
+              onChange={(next) =>
+                updateParams({
+                  per_page: next === 24 ? null : String(next),
+                  page: "1",
+                })
+              }
+            />
+          </div>
         </div>
       </div>
     </CatalogShell>

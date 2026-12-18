@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 import type { GroupedProduct } from "@/lib/api";
+import type { ViewMode } from "@/lib/catalog";
 import CatalogGrid from "@/components/CatalogGrid";
 import {
   MarketFilterActivePills,
-  MarketFilterMobileDrawer,
   MarketFilterSidebar,
+  MobileFilterSheet,
 } from "@/components/MarketFilter";
 
 interface CatalogShellProps {
@@ -14,10 +15,12 @@ interface CatalogShellProps {
   onSaleOnly: boolean;
   onToggleOnSale: () => void;
   onResetSidebarFilters: () => void;
-  mobileMarketsOpen: boolean;
-  mobilePanelId: string;
+  mobileFiltersOpen: boolean;
+  onMobileFiltersOpenChange: (open: boolean) => void;
+  mobileFilterExtra?: ReactNode;
+  mobileFilterExtraCount?: number;
   pillsClassName?: string;
-  drawerOpenMarginClass?: string;
+  view?: ViewMode;
   items: GroupedProduct[] | undefined;
   isLoading: boolean;
   isError: boolean;
@@ -43,10 +46,12 @@ const CatalogShell = ({
   onSaleOnly,
   onToggleOnSale,
   onResetSidebarFilters,
-  mobileMarketsOpen,
-  mobilePanelId,
+  mobileFiltersOpen,
+  onMobileFiltersOpenChange,
+  mobileFilterExtra,
+  mobileFilterExtraCount = 0,
   pillsClassName,
-  drawerOpenMarginClass,
+  view = "grid",
   items,
   isLoading,
   isError,
@@ -64,8 +69,8 @@ const CatalogShell = ({
   onRetry,
   children,
 }: CatalogShellProps) => (
-  <main className="w-full py-6 sm:py-8">
-    <div className="mx-auto grid w-full max-w-[1600px] grid-cols-1 gap-6 px-4 sm:px-6 lg:grid-cols-[14.5rem_minmax(0,1fr)] xl:grid-cols-[15rem_minmax(0,1fr)] xl:gap-8 xl:px-8">
+  <main className="w-full py-5 sm:py-8">
+    <div className="mx-auto grid w-full max-w-[1600px] grid-cols-1 gap-5 px-3 sm:px-6 lg:grid-cols-[13rem_minmax(0,1fr)] xl:grid-cols-[13.5rem_minmax(0,1fr)] xl:gap-6 xl:px-8">
       <MarketFilterSidebar
         selectedMarkets={selectedMarkets}
         onToggleMarket={onToggleMarket}
@@ -77,21 +82,28 @@ const CatalogShell = ({
       <div className="min-w-0">
         {children}
         <MarketFilterActivePills
-          open={mobileMarketsOpen}
+          open={mobileFiltersOpen}
           selectedMarkets={selectedMarkets}
           onToggleMarket={onToggleMarket}
           onResetMarkets={onResetMarkets}
+          onSaleOnly={onSaleOnly}
+          onToggleOnSale={onToggleOnSale}
+          onResetAll={onResetAllFilters ?? onResetSidebarFilters}
           className={pillsClassName}
         />
-        <MarketFilterMobileDrawer
-          open={mobileMarketsOpen}
-          panelId={mobilePanelId}
+        <MobileFilterSheet
+          open={mobileFiltersOpen}
+          onOpenChange={onMobileFiltersOpenChange}
           selectedMarkets={selectedMarkets}
           onToggleMarket={onToggleMarket}
-          onResetMarkets={onResetMarkets}
-          openMarginClass={drawerOpenMarginClass}
+          onSaleOnly={onSaleOnly}
+          onToggleOnSale={onToggleOnSale}
+          onResetAll={onResetAllFilters ?? onResetSidebarFilters}
+          extraContent={mobileFilterExtra}
+          extraActiveCount={mobileFilterExtraCount}
         />
         <CatalogGrid
+          view={view}
           items={items}
           isLoading={isLoading}
           isError={isError}

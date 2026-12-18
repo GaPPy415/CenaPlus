@@ -132,7 +132,7 @@ const SpotlightSkeleton = () => (
 );
 
 const MarketCoverageCard = () => (
-  <aside className="flex h-full flex-col justify-between rounded-2xl border border-border bg-card p-5 shadow-[var(--shadow-card)] sm:p-6">
+  <aside className="flex h-full flex-col justify-between rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-card)] sm:p-5">
     <div>
       <div className="inline-flex items-center gap-2 rounded-full border border-border bg-muted/50 px-3 py-1 text-xs font-semibold text-foreground">
         <Tag className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
@@ -212,7 +212,7 @@ const SavingsSpotlightCard = ({ group }: { group: GroupedProduct }) => {
   return (
     <aside
       aria-label="Издвоена заштеда денес"
-      className="flex h-full flex-col justify-between rounded-2xl border border-border bg-card p-5 shadow-[var(--shadow-card)] sm:p-6"
+      className="flex h-full flex-col justify-between rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-card)] sm:p-5"
     >
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -360,7 +360,7 @@ const SavingsSpotlightCard = ({ group }: { group: GroupedProduct }) => {
 
 const tabCls = (active: boolean) =>
   cn(
-    "inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+    "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
     active
       ? "border-primary bg-primary text-primary-foreground shadow-sm"
       : "border-border bg-card text-foreground hover:border-primary/40 hover:bg-accent hover:text-accent-foreground",
@@ -423,18 +423,18 @@ const HomeView = () => {
       activeDealCat === DEAL_CATEGORIES[0]);
 
   return (
-    <main className="container mx-auto max-w-6xl space-y-12 px-4 py-6 sm:space-y-16 sm:py-10">
+    <main className="mx-auto w-full max-w-[1600px] space-y-10 px-3 py-5 sm:space-y-12 sm:px-6 sm:py-8 xl:px-8">
       <section aria-labelledby="hero-heading">
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-stretch">
-          <div className="flex flex-col justify-between rounded-2xl border border-border bg-card p-6 shadow-[var(--shadow-card)] sm:p-8 lg:col-span-7">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-stretch lg:gap-6">
+          <div className="flex flex-col justify-between rounded-2xl border border-border bg-card p-5 shadow-[var(--shadow-card)] sm:p-6 lg:col-span-7 lg:p-7">
             <div>
               <h1
                 id="hero-heading"
-                className="font-heading text-3xl font-extrabold leading-[1.15] text-foreground sm:text-4xl lg:text-[2.45rem]"
+                className="font-heading text-2xl font-extrabold leading-[1.15] text-foreground sm:text-3xl lg:text-[2.25rem]"
               >
                 Спореди цени во 12 македонски маркети
               </h1>
-              <p className="mt-3 max-w-xl text-base leading-relaxed text-muted-foreground">
+              <p className="mt-2.5 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
                 Пребарај производ, провери ги дневните попусти и најди ја
                 најевтината понуда од јавните ценовници на едно место.
               </p>
@@ -446,9 +446,9 @@ const HomeView = () => {
                 showSubmitButton
                 placeholder="На пр. бимилк млеко 1л, кафе, кашкавал…"
                 ariaLabel="Пребарај производи во маркети"
-                className="mt-6"
+                className="mt-4 sm:mt-5"
               />
-              <div className="mt-4 flex flex-wrap items-center gap-2">
+              <div className="mt-3 flex flex-wrap items-center gap-2">
                 <span className="text-xs font-medium text-muted-foreground">
                   Брзи пребарувања:
                 </span>
@@ -463,7 +463,7 @@ const HomeView = () => {
                 ))}
               </div>
             </div>
-            <div className="mt-7 border-t border-border pt-5">
+            <div className="mt-5 border-t border-border pt-4">
               <p className="mb-2.5 text-xs font-semibold text-muted-foreground">
                 Следени маркети
               </p>
@@ -524,7 +524,7 @@ const HomeView = () => {
           <div
             role="tablist"
             aria-label="Категории со попусти"
-            className="flex flex-wrap gap-2"
+            className="-mx-3 flex flex-nowrap gap-2 overflow-x-auto px-3 pb-1 no-scrollbar sm:mx-0 sm:flex-wrap sm:px-0 sm:pb-0"
           >
             {DEAL_CATEGORIES.map((cat) => (
               <button
@@ -540,17 +540,23 @@ const HomeView = () => {
             ))}
           </div>
           {dealsQuery.isLoading ? (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {[0, 1, 2, 3].map((i) => (
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+              {Array.from({ length: 12 }).map((_, i) => (
                 <div
                   key={i}
-                  className="h-80 animate-pulse rounded-xl border border-border bg-card"
-                />
+                  className="overflow-hidden rounded-xl border border-border bg-card p-2.5"
+                >
+                  <div className="aspect-square w-full animate-pulse rounded-lg bg-muted" />
+                  <div className="mt-2.5 space-y-1.5">
+                    <div className="h-3.5 w-4/5 animate-pulse rounded bg-muted" />
+                    <div className="h-3.5 w-1/2 animate-pulse rounded bg-muted" />
+                  </div>
+                </div>
               ))}
             </div>
           ) : dealItems.length > 0 ? (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {dealItems.slice(0, 8).map((g) => (
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+              {dealItems.slice(0, 12).map((g) => (
                 <ProductCard key={g.group_id} group={g} />
               ))}
             </div>
@@ -577,7 +583,7 @@ const HomeView = () => {
         <div
           role="tablist"
           aria-label="Оддели на категории"
-          className="flex flex-wrap gap-2"
+          className="-mx-3 flex flex-nowrap gap-2 overflow-x-auto px-3 pb-1 no-scrollbar sm:mx-0 sm:flex-wrap sm:px-0 sm:pb-0"
         >
           <button
             type="button"
@@ -614,7 +620,7 @@ const HomeView = () => {
             );
           })}
         </div>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {visibleCategories.map((cat) => (
             <CategoryCard
               key={cat}

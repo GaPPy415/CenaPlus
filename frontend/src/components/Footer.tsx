@@ -15,7 +15,7 @@ const linkClass =
 
 const Footer = () => (
   <footer className="mt-16 border-t border-border bg-card">
-    <div className="container mx-auto grid max-w-6xl gap-8 px-4 py-10 text-sm sm:grid-cols-2 lg:grid-cols-3">
+    <div className="mx-auto grid w-full max-w-[1600px] gap-8 px-3 py-10 text-sm sm:grid-cols-2 sm:px-6 lg:grid-cols-3 xl:px-8">
       <div className="space-y-3">
         <BrandLogo />
         <p className="max-w-xs text-muted-foreground">
@@ -72,7 +72,7 @@ const Footer = () => (
       </nav>
     </div>
     <div className="border-t border-border">
-      <p className="container mx-auto max-w-6xl px-4 py-4 text-xs text-muted-foreground">
+      <p className="mx-auto w-full max-w-[1600px] px-3 py-4 text-xs text-muted-foreground sm:px-6 xl:px-8">
         © {new Date().getFullYear()} CenaPlus. Цените може да се променат;
         проверете ја цената во маркетот.
       </p>

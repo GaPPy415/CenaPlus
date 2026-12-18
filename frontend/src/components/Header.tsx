@@ -1,11 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
-import { ArrowRight, ChevronDown } from "lucide-react";
+import { ArrowRight, ChevronDown, Home, Menu, Store } from "lucide-react";
 import ThemeToggle from "@/components/ThemeToggle";
 import CartSidebar from "@/components/CartSidebar";
 import BrandLogo, { BrandAvatar } from "@/components/BrandLogo";
 import SearchCombobox from "@/components/SearchCombobox";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import { fetchManufacturers } from "@/lib/api";
 import { AISLE_GROUPS, CATEGORY_META } from "@/lib/categoryMeta";
 import { cn } from "@/lib/utils";
@@ -24,6 +31,7 @@ const Header = () => {
   const [openMenu, setOpenMenu] = useState<
     "categories" | "manufacturers" | null
   >(null);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const mfrMenuOpen = openMenu === "manufacturers";
@@ -41,8 +49,13 @@ const Header = () => {
     staleTime: 10 * 60 * 1000,
   });
 
-  useEffect(() => setSearchValue(urlQuery), [urlQuery]);
-  useEffect(() => setOpenMenu(null), [location.pathname, location.search]);
+  useEffect(() => {
+    setSearchValue(urlQuery);
+  }, [urlQuery]);
+  useEffect(() => {
+    setOpenMenu(null);
+    setMobileNavOpen(false);
+  }, [location.pathname, location.search]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -78,7 +91,109 @@ const Header = () => {
 
   return (
     <header className="sticky top-0 z-50 border-b border-border bg-card/90 backdrop-blur-md">
-      <div className="container mx-auto flex max-w-6xl items-center gap-2 px-3 py-3 sm:gap-4 sm:px-4">
+      <div className="mx-auto flex w-full max-w-[1600px] items-center gap-2 px-3 py-2.5 sm:gap-4 sm:px-6 sm:py-3 xl:px-8">
+        <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
+          <SheetTrigger asChild>
+            <button
+              type="button"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-10 sm:w-10 md:hidden"
+              aria-label="Отвори мени"
+            >
+              <Menu className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </SheetTrigger>
+          <SheetContent
+            side="left"
+            className="flex w-[85vw] max-w-xs flex-col p-0"
+          >
+            <SheetHeader className="border-b border-border px-4 py-3.5 text-left">
+              <SheetTitle className="flex items-center">
+                <Link
+                  to="/"
+                  onClick={() => setMobileNavOpen(false)}
+                  className="rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <BrandLogo />
+                </Link>
+              </SheetTitle>
+            </SheetHeader>
+            <nav
+              aria-label="Мобилна навигација"
+              className="flex-1 overflow-y-auto px-3 py-4"
+            >
+              <div className="space-y-1 border-b border-border pb-4">
+                <Link
+                  to="/"
+                  onClick={() => setMobileNavOpen(false)}
+                  className={cn(
+                    "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-semibold transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    location.pathname === "/" &&
+                      !location.search &&
+                      "bg-accent text-accent-foreground",
+                  )}
+                >
+                  <Home
+                    className="h-4 w-4 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <span>Почетна</span>
+                </Link>
+                <Link
+                  to="/manufacturers"
+                  onClick={() => setMobileNavOpen(false)}
+                  className={cn(
+                    "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-semibold transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    isManufacturersPage && "bg-accent text-primary",
+                  )}
+                >
+                  <Store
+                    className="h-4 w-4 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <span>Производители</span>
+                </Link>
+              </div>
+              <div className="mt-4 space-y-5">
+                {AISLE_GROUPS.map((group) => (
+                  <section
+                    key={group.id}
+                    aria-labelledby={`mobile-aisle-${group.id}`}
+                  >
+                    <h2
+                      id={`mobile-aisle-${group.id}`}
+                      className="mb-1.5 px-3 font-heading text-xs font-bold uppercase tracking-wider text-muted-foreground"
+                    >
+                      {group.label}
+                    </h2>
+                    <ul className="space-y-0.5">
+                      {group.categories.map((name) => {
+                        const Icon = CATEGORY_META[name]?.icon;
+                        return (
+                          <li key={name}>
+                            <Link
+                              to={`/?category=${encodeURIComponent(name)}`}
+                              onClick={() => setMobileNavOpen(false)}
+                              className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              {Icon && (
+                                <Icon
+                                  className="h-4 w-4 shrink-0 text-muted-foreground"
+                                  aria-hidden="true"
+                                />
+                              )}
+                              <span className="truncate">{name}</span>
+                            </Link>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </section>
+                ))}
+              </div>
+            </nav>
+          </SheetContent>
+        </Sheet>
+
         <Link
           to="/"
           aria-label="CenaPlus — почетна"
