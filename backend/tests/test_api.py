@@ -15,6 +15,8 @@ from fastapi.testclient import TestClient
 
 import backend.api as api
 from backend.catalog_queries import (
+    ALLOWED_PER_PAGE,
+    DEFAULT_PER_PAGE,
     build_listing_filters,
     match_manufacturer_subcategories,
     resolve_manufacturer_order_by,
@@ -393,6 +395,40 @@ class PriceHistoryAndApiRouteTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as ctx:
                 api.get_product_history(G_MISS)
             self.assertEqual(ctx.exception.status_code, 404)
+
+    def test_per_page_literal_validation(self):
+        self.assertEqual(ALLOWED_PER_PAGE, (12, 24, 36, 48, 60))
+        self.assertEqual(DEFAULT_PER_PAGE, 24)
+
+        client = TestClient(api.app)
+
+        @contextmanager
+        def _noop_cur():
+            yield mock.MagicMock()
+
+        def _fake_search(cur, *, query, page, per_page, **kwargs):
+            return {"total": 0, "page": page, "per_page": per_page, "data": []}
+
+        with (
+            mock.patch.object(api, "get_cursor", _noop_cur),
+            mock.patch.object(api, "run_product_search", side_effect=_fake_search),
+        ):
+            default_resp = client.get("/search", params={"q": "млеко"})
+            self.assertEqual(default_resp.status_code, 200)
+            self.assertEqual(default_resp.json()["per_page"], 24)
+
+            for valid_pp in (12, 24, 36, 48, 60):
+                resp = client.get(
+                    "/search", params={"q": "млеко", "per_page": valid_pp}
+                )
+                self.assertEqual(resp.status_code, 200, f"per_page={valid_pp}")
+                self.assertEqual(resp.json()["per_page"], valid_pp)
+
+            for invalid_pp in (0, 15, 25, 100, "abc"):
+                resp = client.get(
+                    "/search", params={"q": "млеко", "per_page": invalid_pp}
+                )
+                self.assertEqual(resp.status_code, 422, f"per_page={invalid_pp}")
 
 
 class LiveDbApiParityTests(unittest.TestCase):

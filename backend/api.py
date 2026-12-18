@@ -13,6 +13,7 @@ from psycopg2.extras import RealDictCursor
 from psycopg2.pool import ThreadedConnectionPool
 
 from backend.catalog_queries import (
+    DEFAULT_PER_PAGE,
     ManufacturerSortBy,
     PerPage,
     RESOLVE_MANUFACTURER_SQL,
@@ -101,8 +102,7 @@ def _parse_page_params(
     page, per_page, max_per_page: int | None = None
 ) -> tuple[int, int, int]:
     page_val = max(1, int(unwrap_param(page)))
-    raw_pp = unwrap_param(per_page)
-    pp_val = int(getattr(raw_pp, "value", raw_pp))
+    pp_val = int(unwrap_param(per_page))
     if max_per_page is not None:
         pp_val = max(1, min(max_per_page, pp_val))
     return page_val, pp_val, pp_val * (page_val - 1)
@@ -179,7 +179,7 @@ def get_categories():
 def search_products(
     q: str = Query(..., min_length=1, max_length=200),
     page: int = Query(1, ge=1),
-    per_page: PerPage = Query(PerPage.twenty_four),
+    per_page: PerPage = Query(DEFAULT_PER_PAGE),
     market: list[str] = Query(None),
     on_sale: bool = Query(False),
     sort: SearchSortBy = Query(SearchSortBy.relevance),
@@ -281,7 +281,7 @@ def list_manufacturers(
 def get_manufacturer_products(
     manufacturer_name: str = Query(..., min_length=1),
     page: int = Query(1, ge=1),
-    per_page: PerPage = Query(PerPage.twelve),
+    per_page: PerPage = Query(DEFAULT_PER_PAGE),
     sub_category: list[str] = Query(None),
     market: list[str] = Query(None),
     on_sale: bool = Query(False),
@@ -516,7 +516,7 @@ def _list_category_products(
 def get_main_category_products(
     main_category: str,
     page: int = Query(1, ge=1),
-    per_page: PerPage = Query(PerPage.twelve),
+    per_page: PerPage = Query(DEFAULT_PER_PAGE),
     market: list[str] = Query(None),
     on_sale: bool = Query(False),
     sort: SortBy = Query(SortBy.name),
@@ -539,7 +539,7 @@ def get_grouped_products(
     main_category: str,
     sub_category: str,
     page: int = Query(1, ge=1),
-    per_page: PerPage = Query(PerPage.twelve),
+    per_page: PerPage = Query(DEFAULT_PER_PAGE),
     market: list[str] = Query(None),
     on_sale: bool = Query(False),
     sort: SortBy = Query(SortBy.name),

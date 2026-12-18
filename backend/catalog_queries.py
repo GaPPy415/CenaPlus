@@ -1,13 +1,21 @@
 """Shared listing enums, sorting, filtering, and manufacturer resolution."""
 
 from __future__ import annotations
-from enum import Enum
+from enum import Enum, IntEnum
 
 
-class PerPage(int, Enum):
-    twelve = 12
-    twenty_four = 24
-    thirty_six = 36
+ALLOWED_PER_PAGE = (12, 24, 36, 48, 60)
+
+
+class PerPage(IntEnum):
+    p12 = 12
+    p24 = 24
+    p36 = 36
+    p48 = 48
+    p60 = 60
+
+
+DEFAULT_PER_PAGE: PerPage = PerPage.p24
 
 
 class SortBy(str, Enum):
