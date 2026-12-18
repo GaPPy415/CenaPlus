@@ -35,7 +35,9 @@ const ScrollToTop = () => {
     p.get("manufacturer_name"),
     p.get("q"),
   ].join("|");
-  useEffect(() => window.scrollTo(0, 0), [key]);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [key]);
   return null;
 };
 

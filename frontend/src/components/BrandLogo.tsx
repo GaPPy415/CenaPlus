@@ -59,7 +59,9 @@ export const BrandAvatar = ({
   decorative?: boolean;
 }) => {
   const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [logo]);
+  useEffect(() => {
+    setFailed(false);
+  }, [logo]);
 
   if (logo && !failed) {
     return (

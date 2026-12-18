@@ -232,7 +232,9 @@ const SearchCombobox = ({
   }, [data, isLiveMode, open, recent, trimmed]);
 
   const flatItems = useMemo(() => sections.flatMap((s) => s.items), [sections]);
-  useEffect(() => setActiveIndex(-1), [trimmed, open]);
+  useEffect(() => {
+    setActiveIndex(-1);
+  }, [trimmed, open]);
 
   const executeSearch = useCallback(
     (raw: string) => {
